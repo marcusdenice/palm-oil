@@ -9,16 +9,28 @@ and which are new products? All food categories are included.
 Built on **Databricks Free Edition** (serverless) with a **Lakeflow Declarative
 Pipeline** deployed by a **Databricks Asset Bundle**.
 
-## First results (local preview, whole-word "palm" match)
+## First results (local preview of the pipeline logic)
 
-| 2026-10 products with palm oil | Products | Share |
+Palm oil hides under several names on labels, so each product gets an **evidence level**:
+
+| Evidence | Examples | Meaning |
 |---|---|---|
-| Had palm oil in 2019 too | 39,937 | 60.6% |
-| New product since 2019 | 25,129 | 38.1% |
-| **Added palm oil since 2019** | **806** | **1.2%** |
-| Total | 65,872 | |
+| **named palm** | palm oil, palm kernel oil, palmolein, *Elaeis guineensis* | Certainly palm oil |
+| palm derivative | vitamin A palmitate, ascorbyl palmitate, palmitic acid | Palm-sourced, tiny amounts |
+| possible palm | mono- and diglycerides, unnamed vegetable oil/fat, interesterified fat | Often palm, unconfirmed |
 
-Palm oil was added most often in snacks, ice cream, candy, cakes and cookies.
+2026-10 products by their evidence level and what they had in 2019-12. "Added" means
+the 2026 evidence is stronger than in 2019, e.g. no palm then, named palm oil now:
+
+| 2026 evidence | **Added** | Had already | New product | Total |
+|---|---|---|---|---|
+| **named palm** | **893** | 39,653 | 25,100 | 65,646 |
+| palm derivative | 413 | 9,815 | 4,953 | 15,181 |
+| possible palm | 504 | 17,975 | 9,296 | 27,775 |
+
+**Headline: 893 products added named palm oil since 2019**, most often snacks, ice
+cream, candy, cakes, granola bars, cookies and crackers. Most "palm derivative"
+additions are vitamin A palmitate in cereal, ice cream and yogurt.
 
 **Could "new products" be old products relaunched with a new barcode?** Rarely.
 Matching on company + product name, only 72 "new" palm products share a name with a
@@ -31,19 +43,20 @@ so old products rarely disappear. Barcode matching stays the rule.
 ```
 USDA downloads: 2019-12 (68 MB zip) and 2026-10 (432 MB zip)
    │  scripts/filter_palm_release.py  (local)
-   │    2026-10: every product whose ingredients mention "palm"
+   │    2026-10: every product with any palm evidence in its ingredients
    │    2019-12: the same barcodes, palm or not
    ▼
-/Volumes/palm/bronze/raw_files/usda_palm/release=YYYY-MM/*.csv.gz   (~50 MB)
+/Volumes/palm/bronze/raw_files/usda_palm/release=YYYY-MM/*.csv.gz   (~75 MB)
    │  Lakeflow pipeline: palm_medallion
    ▼
 BRONZE  palm.bronze.usda_branded_food, usda_food     raw text, Auto Loader
    ▼
-SILVER  palm.silver.branded_food_clean                typed, GTIN-14 barcodes, palm flag, quality checks
+SILVER  palm.silver.branded_food_clean                typed, GTIN-14 barcodes, palm evidence, quality checks
         palm.silver.product_release                   one row per product per release
    ▼
 GOLD    palm.gold.palm_products                       each 2026 palm product + palm_status
-        palm.gold.palm_added_products                 the main result: products that added palm oil
+        palm.gold.palm_added_products                 the main result: products that added palm
+        palm.gold.palm_summary                        counts per evidence level and status
         palm.gold.palm_status_by_category             counts for charts
 ```
 
@@ -61,8 +74,8 @@ Notebooks are stored in Databricks `.py` source format so diffs are readable on 
 
 ## Data quality rules
 - **Barcodes** are normalized to 14-digit GTINs (bronze has 8-14 digit values).
-- **Palm oil** is matched on the word "palm", so "palmitate"/"palmitic" are *not* counted.
-- **"Vegetable oil"** with no named oil is flagged separately: it may hide palm oil.
+- **Palm evidence** comes from one term list (`PALM_TERMS` in `02_silver.py`); every
+  product records which terms matched (`palm_terms`) so any result can be spot-checked.
 - **Caveat:** USDA carries old labels forward, so some 2026 labels were last updated
   years ago. Gold keeps each label's modified date so this stays visible.
 - Rows with no barcode or a malformed barcode are

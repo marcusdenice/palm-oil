@@ -7,15 +7,18 @@ A full USDA Branded Foods release is about 3 GB unzipped, so it is shrunk first.
 
 ### What it does
 1. **New release (2026-10):** keeps every product, in any category, whose
-   ingredients mention "palm".
+   ingredients show any palm evidence: "palm" anywhere (palm oil, palmolein,
+   palmitate...), *Elaeis guineensis*, mono- and diglycerides, unnamed vegetable
+   oil/fat, interesterified or fractionated fat, stearic acid, sodium stearoyl lactylate.
 2. **Old release (2019-12):** keeps the rows for those same barcodes, whether or
    not they mentioned palm then. This is what lets the pipeline tell
    "added palm oil since 2019" apart from "new product".
 3. Keeps the matching rows of `food.csv` (product names), and saves everything as
    compressed CSVs.
 
-The "palm" match here is deliberately broad, so it also keeps "palmitate". The
-pipeline's silver layer applies the strict whole-word rule.
+The match here is deliberately broad. The pipeline's silver layer sorts each product
+into an evidence level using `PALM_TERMS` in `02_silver.py`. If you add a term there
+that doesn't contain "palm", add it to `PALM_FILTER` in this script too.
 
 ### Requirements
 Python 3.10 or later. Standard library only: no pandas, nothing to install.
@@ -30,9 +33,9 @@ curl -LO https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_branded_food_csv
 cd ../..
 python3 scripts/filter_palm_release.py
 ```
-Takes about a minute.
+Takes about a minute and a half.
 
-### Output (about 50 MB)
+### Output (about 75 MB)
 ```
 data/filtered_palm/
 ├── release=2019-12/  branded_food.csv.gz, food.csv.gz

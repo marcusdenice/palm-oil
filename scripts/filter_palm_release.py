@@ -3,14 +3,14 @@
 # Shrinks two raw releases before upload to the Databricks bronze volume.
 #
 #   NEW release (2026-10): keep every product, in any category, whose
-#                          ingredients mention "palm".
+#                          ingredients show any palm evidence (see PALM_FILTER).
 #   OLD release (2019-12): keep the rows for those SAME barcodes, whether or
 #                          not they mentioned palm back then. That is what lets
 #                          the pipeline tell "added palm since 2019" apart from
 #                          "new product since 2019".
 #
-# The match here is deliberately broad ("palm" anywhere, so "palmitate" too).
-# The silver layer applies the strict whole-word rule.
+# The match here is deliberately broad. The pipeline's silver layer sorts each
+# match into an evidence level (named palm / palm derivative / possible palm).
 #
 # Reads the CSVs straight out of the USDA zip files, row by row, so nothing is
 # unzipped and memory stays low. Uses only Python's standard library.
@@ -42,6 +42,18 @@ BRANDED_FOOD_COLUMNS = [
     "modified_date", "available_date", "discontinued_date",
 ]
 FOOD_COLUMNS = ["fdc_id", "data_type", "description", "publication_date"]
+
+# Broad superset of PALM_TERMS in src/palm_medallion/transformations/02_silver.py.
+# "palm" anywhere covers palm oil, palmolein, palmitate, palmitic, palmate...
+# Add any new silver term that does NOT contain "palm" here too.
+PALM_FILTER = re.compile(
+    r"palm"
+    r"|elaeis"                                      # Elaeis guineensis (oil palm)
+    r"|glycerides"                                  # mono- and diglycerides
+    r"|vegetable (oil|fat|shortening)"              # unnamed vegetable oil / fat
+    r"|interesterified|fractionated"
+    r"|stearic acid|stearoyl lactylate"
+)
 
 csv.field_size_limit(sys.maxsize)  # some ingredient lists are very long
 
@@ -110,10 +122,10 @@ for _, path in (NEW_RELEASE, OLD_RELEASE):
         sys.exit(f"Error: {path} not found. Download it from "
                  "https://fdc.nal.usda.gov/download-datasets")
 
-# NEW release: any ingredient text containing "palm"
+# NEW release: any ingredient text with palm evidence
 palm_barcodes = filter_release(
     *NEW_RELEASE,
-    keep_row=lambda r: "palm" in (r["ingredients"] or "").lower(),
+    keep_row=lambda r: bool(PALM_FILTER.search(" ".join((r["ingredients"] or "").lower().split()))),
 )
 palm_barcodes.discard(None)
 print(f"  distinct palm barcodes: {len(palm_barcodes):,}")
