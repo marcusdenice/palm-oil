@@ -1,5 +1,5 @@
-# palm-oil-spreads
-Palm oil in packaged spreads: USDA Branded Foods, 2019-2026
+# palm-oil
+Palm oil in US packaged foods: USDA Branded Foods, 2019-12 vs 2026-10
 - WORK IN PROGRESS -
 
 **Question:** of the packaged foods that list palm oil in USDA's newest Branded

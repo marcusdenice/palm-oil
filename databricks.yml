@@ -1,9 +1,9 @@
-# Databricks Asset Bundle for the palm-oil-spreads project.
+# Databricks Asset Bundle for the palm-oil project.
 # A bundle is the project's "infrastructure as code": this file plus resources/*.yml
 # describe what to create in Databricks, and `databricks bundle deploy` creates it.
 # Docs: https://docs.databricks.com/dev-tools/bundles/index.html
 bundle:
-  name: palm_oil_spreads
+  name: palm_oil
 
 include:
   - resources/*.yml
