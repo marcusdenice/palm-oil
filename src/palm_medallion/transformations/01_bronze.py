@@ -6,10 +6,7 @@
 # MAGIC - **Tables:** `usda_branded_food`, `usda_food` (streaming tables)
 # MAGIC - **Grain:** one row per source row per release
 # MAGIC - **How it loads:** Auto Loader keeps track of which files it has already read, so
-# MAGIC   dropping a new `release=` folder into the volume loads only the new files on the next run.
-# MAGIC - **Why new names?** The older notebooks in `notebooks/01_bronze` built `branded_food`
-# MAGIC   and `food` with CREATE OR REPLACE. A pipeline can't take over tables it didn't create,
-# MAGIC   so the pipeline's tables use the `usda_` prefix.
+# MAGIC   rerunning the pipeline only loads files it hasn't seen.
 # MAGIC
 # MAGIC This notebook runs as part of the pipeline, not cell by cell.
 

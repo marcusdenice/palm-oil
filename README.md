@@ -20,6 +20,12 @@ Pipeline** deployed by a **Databricks Asset Bundle**.
 
 Palm oil was added most often in snacks, ice cream, candy, cakes and cookies.
 
+**Could "new products" be old products relaunched with a new barcode?** Rarely.
+Matching on company + product name, only 72 "new" palm products share a name with a
+2019 product that had no palm oil (plus 80 ambiguous), and many of those are generic
+names like "CROISSANTS". USDA also keeps 99.4% of 2019 barcodes in the 2026 release,
+so old products rarely disappear. Barcode matching stays the rule.
+
 ## Architecture
 
 ```
@@ -37,6 +43,7 @@ SILVER  palm.silver.branded_food_clean                typed, GTIN-14 barcodes, p
         palm.silver.product_release                   one row per product per release
    ▼
 GOLD    palm.gold.palm_products                       each 2026 palm product + palm_status
+        palm.gold.palm_added_products                 the main result: products that added palm oil
         palm.gold.palm_status_by_category             counts for charts
 ```
 
@@ -47,9 +54,8 @@ GOLD    palm.gold.palm_products                       each 2026 palm product + p
 | `databricks.yml` | Bundle definition: variables (catalog, schemas, volume path, categories) and targets |
 | `resources/palm_medallion.pipeline.yml` | The serverless Lakeflow pipeline |
 | `src/palm_medallion/transformations/` | Pipeline notebooks: `01_bronze.py`, `02_silver.py`, `03_gold.py` |
-| `notebooks/` | Setup and exploration notebooks, run by hand (catalog setup, bronze profiling) |
-| `scripts/` | Local Python scripts that profile and filter USDA releases before upload (`filter_palm_release.py` feeds the pipeline) |
-| `docs/data_exploration/` | Notes and outputs from profiling the raw files |
+| `notebooks/00_setup/` | One-time setup: catalog, schemas and volume |
+| `scripts/filter_palm_release.py` | Local script that shrinks the two USDA releases before upload |
 
 Notebooks are stored in Databricks `.py` source format so diffs are readable on GitHub.
 

@@ -8,7 +8,7 @@
 # MAGIC | `branded_food_clean` | one row per source row | joins in the product description, fixes types, normalizes barcodes, flags palm oil, drops bad rows |
 # MAGIC | `product_release` | one row per barcode per release | keeps the most recently modified row when a barcode appears more than once in a release |
 # MAGIC
-# MAGIC **Rules (from `docs/data_exploration` and `notebooks/01_bronze/03_bronze_profile`)**
+# MAGIC **Rules**
 # MAGIC - **Barcode:** digits only, left-padded to 14 digits (GTIN-14). Bronze has 8-14 digit
 # MAGIC   barcodes, so the same product can otherwise appear under two lengths.
 # MAGIC - **Brand:** `brand_name`, falling back to `brand_owner` when it's blank

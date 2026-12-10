@@ -8,8 +8,8 @@
 # MAGIC - Schemas (medallion layers):
 # MAGIC   - `palm.bronze`: raw USDA files, loaded as-is
 # MAGIC   - `palm.silver`: cleaned and standardized data
-# MAGIC   - `palm.gold`  : dimensional model for reporting
-# MAGIC - Volume: `palm.bronze.raw`, raw downloaded USDA files
+# MAGIC   - `palm.gold`  : reporting tables
+# MAGIC - Volume: `palm.bronze.raw_files`, USDA files filtered by `scripts/filter_palm_release.py`
 
 # COMMAND ----------
 
@@ -36,7 +36,7 @@
 # MAGIC %sql
 # MAGIC -- ---------------------------------------------------------------------------
 # MAGIC -- PROJECT SETUP: SCHEMAS (one per medallion layer)
-# MAGIC -- Creates the three schemas inside the brp catalog. Each schema holds one
+# MAGIC -- Creates the three schemas inside the palm catalog. Each schema holds one
 # MAGIC -- layer of the medallion architecture, and data flows bronze -> silver -> gold:
 # MAGIC -- ---------------------------------------------------------------------------
 # MAGIC CREATE SCHEMA IF NOT EXISTS palm.bronze
@@ -63,20 +63,16 @@
 
 # ---------------------------------------------------------------------------
 # PROJECT SETUP: RELEASE FOLDERS
-# One landing folder per USDA Branded Foods release (using about one per year).
+# One landing folder per USDA Branded Foods release: the old and new release compared.
 # Folder names use the pattern release=YYYY-MM so the bronze load can read
 # the release label straight from each file's path.
 # mkdirs is safe to rerun: existing folders and files are left untouched.
 # ---------------------------------------------------------------------------
 
-# Releases in scope: one per year, 2019-2026.
+# Releases in scope (match old_release / new_release in databricks.yml)
+RELEASES = ["2019-12", "2026-10"]
 
-RELEASES = [
-    "2019-12", "2020-10", "2021-10", "2022-10",
-    "2023-10", "2024-10", "2025-12", "2026-10",
-]
-
-base = "/Volumes/palm/bronze/raw_files/usda_branded"
+base = "/Volumes/palm/bronze/raw_files/usda_palm"
 for release in RELEASES:
     dbutils.fs.mkdirs(f"{base}/release={release}")
 

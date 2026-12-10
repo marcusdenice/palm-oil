@@ -15,11 +15,14 @@
 # MAGIC | Table | Grain |
 # MAGIC |---|---|
 # MAGIC | `palm_products` | one row per product (GTIN-14) with palm oil in the new release |
+# MAGIC | `palm_added_products` | **the main result:** only the products that added palm oil |
 # MAGIC | `palm_status_by_category` | one row per category per status, for charts |
 # MAGIC
 # MAGIC **Caveat:** USDA carries old labels forward into new releases, so "had palm oil
 # MAGIC already" can include labels nobody has re-checked since 2019. `new_label_modified_date`
-# MAGIC shows how fresh each label is.
+# MAGIC shows how fresh each label is. A product relaunched under a *new* barcode shows as
+# MAGIC `new product`; checking by company + product name found at most ~150 such cases
+# MAGIC (vs. 806 same-barcode additions), so barcode matching is kept as the rule.
 
 # COMMAND ----------
 
@@ -68,6 +71,19 @@ def palm_products():
             F.col("modified_date").alias("new_label_modified_date"),
             "old_label_modified_date",
         )
+    )
+
+# COMMAND ----------
+
+@dp.materialized_view(
+    name=f"{GOLD}.palm_added_products",
+    comment=f"The main result: products that had no palm oil in {OLD_RELEASE} and have it in {NEW_RELEASE}.",
+)
+def palm_added_products():
+    return (
+        spark.read.table(f"{GOLD}.palm_products")
+        .filter(F.col("palm_status") == "added palm oil")
+        .drop("palm_status")
     )
 
 # COMMAND ----------
