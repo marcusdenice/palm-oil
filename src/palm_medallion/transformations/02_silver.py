@@ -11,7 +11,8 @@
 # MAGIC **Rules (from `docs/data_exploration` and `notebooks/01_bronze/03_bronze_profile`)**
 # MAGIC - **Barcode:** digits only, left-padded to 14 digits (GTIN-14). Bronze has 8-14 digit
 # MAGIC   barcodes, so the same product can otherwise appear under two lengths.
-# MAGIC - **Brand:** `brand_name`, falling back to `brand_owner` when it's blank.
+# MAGIC - **Brand:** `brand_name`, falling back to `brand_owner` when it's blank
+# MAGIC   (the 2019 release has no `brand_name` column at all).
 # MAGIC - **Palm oil:** the *word* "palm" (palm oil, palm kernel oil, palm fruit oil, palm stearin...).
 # MAGIC   A plain `LIKE '%palm%'` also matches "palmitate" and "palmitic", which are vitamins and
 # MAGIC   preservatives, not palm oil.
@@ -27,8 +28,8 @@ from pyspark.sql import functions as F
 CATALOG = spark.conf.get("palm.catalog")
 BRONZE = f"{CATALOG}.{spark.conf.get('palm.bronze_schema')}"
 SILVER = f"{CATALOG}.{spark.conf.get('palm.silver_schema')}"
-CATEGORIES = [c.strip() for c in spark.conf.get("palm.categories").split(",")]
-CATEGORY_LIST_SQL = ", ".join("'" + c.replace("'", "''") + "'" for c in CATEGORIES)
+OLD_RELEASE = spark.conf.get("palm.old_release")
+NEW_RELEASE = spark.conf.get("palm.new_release")
 
 
 def clean_text(column: str):
@@ -43,7 +44,7 @@ def clean_text(column: str):
 )
 @dp.expect_or_drop("has_barcode", "gtin14 IS NOT NULL")
 @dp.expect_or_drop("barcode_is_14_digits", "gtin14 RLIKE '^[0-9]{14}$'")
-@dp.expect_or_drop("category_in_scope", f"branded_food_category IN ({CATEGORY_LIST_SQL})")
+@dp.expect_or_drop("release_in_scope", f"release IN ('{OLD_RELEASE}', '{NEW_RELEASE}')")
 @dp.expect("has_ingredients", "ingredients IS NOT NULL")
 @dp.expect("has_description", "description IS NOT NULL")
 def branded_food_clean():

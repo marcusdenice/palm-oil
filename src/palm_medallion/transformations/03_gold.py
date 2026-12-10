@@ -1,68 +1,84 @@
 # Databricks notebook source
 # MAGIC %md
-# MAGIC #### Gold: reporting tables
-# MAGIC | Table | Grain | Answers |
-# MAGIC |---|---|---|
-# MAGIC | `palm_share_by_release` | one row per release | What share of spreads list palm oil, and is it changing? |
-# MAGIC | `palm_changes` | one row per product per change | Which products added or removed palm oil, and when? |
+# MAGIC #### Gold: palm oil products in the newest release, compared with the old release
+# MAGIC **Question:** of the products that contain palm oil today, which ones added it
+# MAGIC since the old release?
 # MAGIC
-# MAGIC Starter tables. Next step: a `dim_product` with SCD Type 2 history (see the gap and
-# MAGIC fdc_id profiling in `notebooks/01_bronze/03_bronze_profile`).
+# MAGIC Every product with palm oil in the **new** release gets one status:
+# MAGIC
+# MAGIC | `palm_status` | Meaning |
+# MAGIC |---|---|
+# MAGIC | `added palm oil` | in the old release **without** palm oil, has it now |
+# MAGIC | `had palm oil already` | had palm oil in the old release too |
+# MAGIC | `new product` | barcode not in the old release at all |
+# MAGIC
+# MAGIC | Table | Grain |
+# MAGIC |---|---|
+# MAGIC | `palm_products` | one row per product (GTIN-14) with palm oil in the new release |
+# MAGIC | `palm_status_by_category` | one row per category per status, for charts |
+# MAGIC
+# MAGIC **Caveat:** USDA carries old labels forward into new releases, so "had palm oil
+# MAGIC already" can include labels nobody has re-checked since 2019. `new_label_modified_date`
+# MAGIC shows how fresh each label is.
 
 # COMMAND ----------
 
 from pyspark import pipelines as dp
-from pyspark.sql import Window
 from pyspark.sql import functions as F
 
 CATALOG = spark.conf.get("palm.catalog")
 SILVER = f"{CATALOG}.{spark.conf.get('palm.silver_schema')}"
 GOLD = f"{CATALOG}.{spark.conf.get('palm.gold_schema')}"
+OLD_RELEASE = spark.conf.get("palm.old_release")
+NEW_RELEASE = spark.conf.get("palm.new_release")
 
 # COMMAND ----------
 
 @dp.materialized_view(
-    name=f"{GOLD}.palm_share_by_release",
-    comment="Products per USDA release, and how many list palm oil or an unspecified vegetable oil.",
+    name=f"{GOLD}.palm_products",
+    comment=f"Products with palm oil in release {NEW_RELEASE}, and whether they had it in {OLD_RELEASE}.",
 )
-def palm_share_by_release():
+@dp.expect("has_status", "palm_status IS NOT NULL")
+def palm_products():
+    products = spark.read.table(f"{SILVER}.product_release")
+    new = products.filter(F.col("release") == NEW_RELEASE).filter("has_palm_oil")
+    old = products.filter(F.col("release") == OLD_RELEASE).select(
+        "gtin14",
+        F.col("has_palm_oil").alias("old_has_palm_oil"),
+        F.col("ingredients").alias("old_ingredients"),
+        F.col("modified_date").alias("old_label_modified_date"),
+    )
     return (
-        spark.read.table(f"{SILVER}.product_release")
-        .groupBy("release", "release_date")
-        .agg(
-            F.count("*").alias("products"),
-            F.count_if("has_palm_oil").alias("products_with_palm_oil"),
-            F.count_if("has_unspecified_vegetable_oil").alias("products_unspecified_oil"),
-        )
+        new.join(old, "gtin14", "left")
         .withColumn(
-            "pct_with_palm_oil",
-            F.round(100 * F.col("products_with_palm_oil") / F.col("products"), 1),
+            "palm_status",
+            F.when(F.col("old_has_palm_oil").isNull(), "new product")
+            .when(F.col("old_has_palm_oil"), "had palm oil already")
+            .otherwise("added palm oil"),
         )
-        .orderBy("release")
+        .select(
+            "gtin14",
+            "brand",
+            "brand_owner",
+            "description",
+            "branded_food_category",
+            "palm_status",
+            F.col("ingredients").alias("new_ingredients"),
+            "old_ingredients",
+            F.col("modified_date").alias("new_label_modified_date"),
+            "old_label_modified_date",
+        )
     )
 
 # COMMAND ----------
 
 @dp.materialized_view(
-    name=f"{GOLD}.palm_changes",
-    comment="Products whose palm oil status changed since the previous release they appeared in.",
+    name=f"{GOLD}.palm_status_by_category",
+    comment=f"Count of {NEW_RELEASE} palm oil products per category and palm_status.",
 )
-def palm_changes():
-    by_product = Window.partitionBy("gtin14").orderBy("release")
+def palm_status_by_category():
     return (
-        spark.read.table(f"{SILVER}.product_release")
-        .withColumn("previous_release", F.lag("release").over(by_product))
-        .withColumn("previous_has_palm_oil", F.lag("has_palm_oil").over(by_product))
-        .filter(F.col("previous_has_palm_oil") != F.col("has_palm_oil"))
-        .select(
-            "gtin14",
-            "brand",
-            "description",
-            "previous_release",
-            "release",
-            F.when(F.col("has_palm_oil"), "added palm oil")
-            .otherwise("removed palm oil")
-            .alias("change"),
-            "ingredients",
-        )
+        spark.read.table(f"{GOLD}.palm_products")
+        .groupBy("branded_food_category", "palm_status")
+        .agg(F.count("*").alias("products"))
     )

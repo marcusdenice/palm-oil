@@ -1,7 +1,8 @@
 # Databricks notebook source
 # MAGIC %md
 # MAGIC #### Bronze: raw USDA files, loaded as-is
-# MAGIC - **Source:** `<raw_path>/release=YYYY-MM/branded_food.csv.gz` and `food.csv.gz`
+# MAGIC - **Source:** `<raw_path>/release=YYYY-MM/branded_food.csv.gz` and `food.csv.gz`,
+# MAGIC   made by `scripts/filter_palm_release.py` (palm products from every category)
 # MAGIC - **Tables:** `usda_branded_food`, `usda_food` (streaming tables)
 # MAGIC - **Grain:** one row per source row per release
 # MAGIC - **How it loads:** Auto Loader keeps track of which files it has already read, so

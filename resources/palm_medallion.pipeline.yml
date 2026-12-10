@@ -24,4 +24,5 @@ resources:
         palm.silver_schema: ${var.silver_schema}
         palm.gold_schema: ${var.gold_schema}
         palm.raw_path: ${var.raw_path}
-        palm.categories: ${var.categories}
+        palm.old_release: ${var.old_release}
+        palm.new_release: ${var.new_release}

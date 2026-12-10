@@ -23,11 +23,14 @@ variables:
     description: Schema for reporting tables
     default: gold
   raw_path:
-    description: Volume folder holding one release=YYYY-MM folder per USDA release
-    default: /Volumes/palm/bronze/raw_files/usda_branded
-  categories:
-    description: Comma-separated USDA categories in project scope (must match filter_release.py)
-    default: Nut & Seed Butters
+    description: Volume folder with one release=YYYY-MM folder per release (from scripts/filter_palm_release.py)
+    default: /Volumes/palm/bronze/raw_files/usda_palm
+  old_release:
+    description: The baseline release to compare against
+    default: "2019-12"
+  new_release:
+    description: The most recent release; its palm products are the ones studied
+    default: "2026-10"
 
 targets:
   dev:
