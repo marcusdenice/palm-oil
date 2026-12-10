@@ -1,0 +1,39 @@
+# Databricks Asset Bundle for the palm-oil-spreads project.
+# A bundle is the project's "infrastructure as code": this file plus resources/*.yml
+# describe what to create in Databricks, and `databricks bundle deploy` creates it.
+# Docs: https://docs.databricks.com/dev-tools/bundles/index.html
+bundle:
+  name: palm_oil_spreads
+
+include:
+  - resources/*.yml
+
+# Values the pipeline uses. Change them here, not in the code.
+variables:
+  catalog:
+    description: Unity Catalog catalog for every layer
+    default: palm
+  bronze_schema:
+    description: Schema for raw data loaded as-is
+    default: bronze
+  silver_schema:
+    description: Schema for cleaned, typed, deduplicated data
+    default: silver
+  gold_schema:
+    description: Schema for reporting tables
+    default: gold
+  raw_path:
+    description: Volume folder holding one release=YYYY-MM folder per USDA release
+    default: /Volumes/palm/bronze/raw_files/usda_branded
+  categories:
+    description: Comma-separated USDA categories in project scope (must match filter_release.py)
+    default: Nut & Seed Butters
+
+targets:
+  dev:
+    # Development mode: the pipeline is named "[dev <you>] palm_medallion" and
+    # runs in development mode (faster restarts, no automatic retries).
+    mode: development
+    default: true
+    workspace:
+      host: https://dbc-71008e94-e98b.cloud.databricks.com

@@ -1,0 +1,27 @@
+# Lakeflow Declarative Pipeline: bronze -> silver -> gold for the palm oil project.
+# The pipeline works out the run order itself from which table reads which.
+resources:
+  pipelines:
+    palm_medallion:
+      name: palm_medallion
+      catalog: ${var.catalog}
+      schema: ${var.bronze_schema}   # default schema; silver/gold tables use full names
+      serverless: true               # Free Edition is serverless-only
+      root_path: ../src/palm_medallion
+
+      libraries:
+        - notebook:
+            path: ../src/palm_medallion/transformations/01_bronze.py
+        - notebook:
+            path: ../src/palm_medallion/transformations/02_silver.py
+        - notebook:
+            path: ../src/palm_medallion/transformations/03_gold.py
+
+      # Read in the notebooks with spark.conf.get("palm.<key>")
+      configuration:
+        palm.catalog: ${var.catalog}
+        palm.bronze_schema: ${var.bronze_schema}
+        palm.silver_schema: ${var.silver_schema}
+        palm.gold_schema: ${var.gold_schema}
+        palm.raw_path: ${var.raw_path}
+        palm.categories: ${var.categories}

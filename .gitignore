@@ -1,0 +1,21 @@
+# Databricks CLI deploy state (local only)
+.databricks/
+
+# Raw and filtered USDA files: download from USDA, never commit (see scripts/README.md)
+data/
+FoodData_Central_*/
+*.csv.gz
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+
+# Secrets
+.env
+*secret*
