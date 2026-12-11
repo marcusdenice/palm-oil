@@ -58,7 +58,7 @@ USDA downloads: 2019-12 (68 MB zip) and 2026-10 (432 MB zip)
 /Volumes/palm/bronze/raw_files/usda_palm/release=YYYY-MM/*.csv.gz   (~75 MB)
    │  Lakeflow pipeline: palm_medallion
    ▼
-BRONZE  palm.bronze.usda_branded_food, usda_food     raw text, Auto Loader
+BRONZE  palm.bronze.usda_branded_food, usda_food      raw text, Auto Loader
    ▼
 SILVER  palm.silver.branded_food_clean                typed, GTIN-14 barcodes, palm evidence, quality checks
         palm.silver.product_release                   one row per product per release
