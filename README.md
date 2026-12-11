@@ -108,8 +108,10 @@ databricks fs cp -r data/filtered_palm dbfs:/Volumes/palm/bronze/raw_files/usda_
 databricks bundle validate                     # check the config
 databricks bundle deploy                       # create/update the pipeline in the workspace
 databricks bundle run palm_medallion           # run bronze -> silver -> gold
+
+# 3. Refresh the website's data
+python3 scripts/export_site_data.py            # gold tables -> docs/data.js, then commit + push
 ```
 
 ## Next steps
-- Dashboard on the gold tables
 - Split "had palm oil already" by how recently the label was updated
