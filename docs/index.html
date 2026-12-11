@@ -103,6 +103,9 @@ section, .card {
   min-width: 2px;
 }
 .bar-row:hover .bar, .bar-row:focus .bar { background: var(--bar-hover); }
+.bar-row.clickable { cursor: pointer; }
+.bar-row.selected .bar { background: var(--bar-hover); }
+.bar-row.selected .bar-label { font-weight: 600; }
 .bar-row:focus { outline: 2px solid var(--link); outline-offset: 2px; border-radius: 4px; }
 .bar-value {
   margin-left: 8px; font-size: 0.85rem; font-variant-numeric: tabular-nums;
@@ -136,19 +139,28 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 }
 .seg button + button { border-left: 1px solid var(--border); }
 .seg button[aria-pressed="true"] { background: var(--ink); color: var(--surface); font-weight: 600; }
-input[type="search"] {
-  font: inherit; font-size: 0.875rem; padding: 6px 10px; min-width: 240px; flex: 1;
+select, input[type="search"] {
+  font: inherit; font-size: 0.875rem; padding: 6px 10px;
   border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink);
 }
+select { max-width: 280px; }
+input[type="search"] { min-width: 200px; flex: 1; }
 
 /* ---------------------------------------------------------------------------
    PRODUCT LIST
    --------------------------------------------------------------------------- */
 .product { border-bottom: 1px solid var(--grid); padding: 10px 0; }
-.product summary { color: var(--ink); list-style: none; display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+/* Each product's title row: [arrow][name + details][barcode], always aligned. */
+.product summary {
+  color: var(--ink); list-style: none; cursor: pointer;
+  display: flex; align-items: flex-start; gap: 8px;
+}
 .product summary::-webkit-details-marker { display: none; }
-.product summary::before { content: "▸ "; color: var(--ink-2); }
-.product[open] summary::before { content: "▾ "; }
+.product .arrow { flex: none; width: 1em; color: var(--ink-2); }   /* fixed slot, so names line up */
+.product .arrow::before { content: "▸"; }
+.product[open] .arrow::before { content: "▾"; }
+.product .title { flex: 1; min-width: 0; }                          /* takes the remaining width */
+.product .barcode { flex: none; }
 .product .name { font-weight: 600; }
 .product .meta { color: var(--ink-2); font-size: 0.8rem; }
 .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 10px; font-size: 0.85rem; }
@@ -206,6 +218,9 @@ footer { margin-top: 32px; font-size: 0.8rem; color: var(--ink-2); }
       <button type="button" data-evidence="palm derivative" aria-pressed="false">Palm derivative</button>
       <button type="button" data-evidence="possible palm" aria-pressed="false">Possible palm</button>
     </div>
+    <select id="category-filter" aria-label="Food category">
+      <option value="">All categories</option>
+    </select>
     <input type="search" id="search" placeholder="Search brand, product or category…" aria-label="Search products">
   </div>
   <p class="note" id="evidence-help"></p>
@@ -213,9 +228,8 @@ footer { margin-top: 32px; font-size: 0.8rem; color: var(--ink-2); }
   <!-- ===================== CHART 2 ===================== -->
   <section aria-labelledby="c2-title">
     <h2 id="c2-title"></h2>
-    <p class="note">Top 15 food categories. Hover a bar for its share of all additions.</p>
+    <p class="note">Top 15 food categories. Click a bar, or use the category menu above, to list only that category's products.</p>
     <div class="bars" id="chart-category"></div>
-    <details><summary>Show all categories as a table</summary><div id="table-category"></div></details>
   </section>
 
   <!-- ===================== PRODUCT LIST ===================== -->
@@ -245,7 +259,9 @@ footer { margin-top: 32px; font-size: 0.8rem; color: var(--ink-2); }
     </ul>
     <p><strong>Caveats</strong></p>
     <ul>
-      <li>Some <span data-fill="old_release"></span> ingredient lists stop at 255 characters. Those products are counted as <em>unclear</em>, not <em>added</em>.</li>
+      <li>Some <span data-fill="old_release"></span> ingredient lists stop at 255 characters. Those products are counted as <em>unclear</em>, not <em>added</em>.
+        A check of the 179 unclear palm-oil products against the October 2020 release, where their lists are complete,
+        found that 171 already contained palm oil and only 8 added it, so the unclear group hides very few additions.</li>
       <li>USDA keeps old labels in new releases, so a label in the <span data-fill="new_release"></span> release may not have been updated for years (each product shows its label dates).</li>
       <li>A product relaunched under a new barcode counts as a new product; checks by company and product name found few such cases.</li>
       <li>Label data comes from manufacturers via data providers; it reflects what was submitted, not lab tests.</li>
@@ -292,6 +308,7 @@ const HIGHLIGHTS = [
 // Current filter state.
 let evidence = "named palm";
 let query = "";
+let category = "";          // "" = all categories
 let page = 0;
 
 // ---------------------------------------------------------------------------
@@ -336,8 +353,10 @@ function hideTooltip() { tooltip.style.display = "none"; }
 // ---------------------------------------------------------------------------
 // Horizontal bar chart. rows = [{label, value, tip}], drawn into `container`.
 // Bars are scaled so the largest value fills the track.
+// Optional: onClick(label) makes the bars clickable; `selected` is the label
+// of the bar to show as selected.
 // ---------------------------------------------------------------------------
-function drawBars(container, rows) {
+function drawBars(container, rows, onClick, selected) {
   container.replaceChildren();
   const max = Math.max(...rows.map(r => r.value), 1);
   rows.forEach(r => {
@@ -354,6 +373,15 @@ function drawBars(container, rows) {
     row.addEventListener("focus", e => showTooltip(e, fmt.format(r.value) + " products", r.tip));
     row.addEventListener("pointerleave", hideTooltip);
     row.addEventListener("blur", hideTooltip);
+    if (onClick) {
+      // Clicking (or pressing Enter on) a bar selects it; doing it again clears it.
+      row.classList.add("clickable");
+      row.classList.toggle("selected", r.label === selected);
+      row.setAttribute("role", "button");
+      row.setAttribute("aria-pressed", String(r.label === selected));
+      row.addEventListener("click", () => onClick(r.label));
+      row.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(r.label); } });
+    }
     container.append(row);
   });
 }
@@ -403,7 +431,8 @@ drawTable(document.getElementById("table-status"), ["Status", "Products", "Share
 // CHART 2 and PRODUCT LIST (follow the evidence filter and the search box)
 // ---------------------------------------------------------------------------
 
-// Products matching the current filter and search text.
+// Products matching the evidence buttons and the search text (all categories).
+// The category chart and the category menu are built from this list.
 function filteredProducts() {
   const q = query.trim().toLowerCase();
   return DATA.added_products.filter(p =>
@@ -412,23 +441,42 @@ function filteredProducts() {
             .some(v => (v || "").toLowerCase().includes(q))));
 }
 
+// The category name used for grouping (a few products have none).
+const categoryOf = p => p.branded_food_category || "(no category)";
+
+// Select a category (from the menu or a bar click). Choosing the selected one again clears it.
+function selectCategory(name) {
+  category = (name === category) ? "" : name;
+  page = 0;
+  update();
+}
+
+// Refill the category menu: every category in the current list, most products first.
+function fillCategoryMenu(sortedCounts) {
+  const menu = document.getElementById("category-filter");
+  const options = [new Option(`All categories (${fmt.format(sortedCounts.reduce((t, [, n]) => t + n, 0))})`, "")];
+  sortedCounts.forEach(([name, n]) => options.push(new Option(`${name} (${fmt.format(n)})`, name)));
+  menu.replaceChildren(...options);   // new Option(text, value) sets text safely
+  menu.value = category;
+}
+
 function drawCategoryChart(products) {
   // Count products per category from the filtered list, so the search box applies too.
   const counts = new Map();
-  products.forEach(p => {
-    const c = p.branded_food_category || "(no category)";
-    counts.set(c, (counts.get(c) || 0) + 1);
-  });
+  products.forEach(p => counts.set(categoryOf(p), (counts.get(categoryOf(p)) || 0) + 1));
   const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  // If the selected category has no products under the new filters, clear it.
+  if (category && !counts.has(category)) category = "";
+  fillCategoryMenu(sorted);
   const total = products.length || 1;
   const label = { "named palm": "palm oil", "palm derivative": "a palm derivative", "possible palm": "a possible palm ingredient" }[evidence];
   document.getElementById("c2-title").textContent =
     `Products that added ${label} since ${DATA.old_release}, by food category`;
   drawBars(document.getElementById("chart-category"),
     sorted.slice(0, 15).map(([cat, n]) => ({
-      label: cat, value: n, tip: `${cat}: ${(100 * n / total).toFixed(1)}% of ${fmt.format(products.length)} additions`,
-    })));
-  drawTable(document.getElementById("table-category"), ["Category", "Products"], sorted);
+      label: cat, value: n, tip: `${cat}: ${(100 * n / total).toFixed(1)}% of ${fmt.format(products.length)} additions. Click to list them.`,
+    })),
+    selectCategory, category);
 }
 
 // Ingredient text with palm terms wrapped in <mark>, built safely node by node.
@@ -458,15 +506,16 @@ function drawProductList(products) {
   const pages = Math.max(1, Math.ceil(products.length / PAGE_SIZE));
   page = Math.min(page, pages - 1);
   document.getElementById("list-count").textContent =
-    `${fmt.format(products.length)} products. Click one to compare its ${DATA.old_release} and ${DATA.new_release} ingredients.`;
+    `${fmt.format(products.length)} products${category ? ` in ${category}` : ""}. ` +
+    `Click one to compare its ${DATA.old_release} and ${DATA.new_release} ingredients.`;
 
   products.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).forEach(p => {
     const item = el("details", "product");
     const summary = el("summary");
-    const left = el("div");
-    left.append(el("div", "name", `${p.brand || "(no brand)"} · ${p.description || "(no name)"}`),
-                el("div", "meta", `${p.branded_food_category || "(no category)"} · terms found: ${(p.palm_terms || []).join(", ")}`));
-    summary.append(left, el("div", "meta", `barcode ${p.gtin14}`));
+    const title = el("div", "title");
+    title.append(el("div", "name", `${p.brand || "(no brand)"} · ${p.description || "(no name)"}`),
+                 el("div", "meta", `${p.branded_food_category || "(no category)"} · terms found: ${(p.palm_terms || []).join(", ")}`));
+    summary.append(el("span", "arrow"), title, el("div", "meta barcode", `barcode ${p.gtin14}`));
     item.append(summary);
 
     // The side-by-side ingredient comparison, built only when opened (keeps the page fast).
@@ -494,8 +543,8 @@ function drawProductList(products) {
 function update() {
   document.getElementById("evidence-help").textContent = EVIDENCE_HELP[evidence];
   const products = filteredProducts();
-  drawCategoryChart(products);
-  drawProductList(products);
+  drawCategoryChart(products);                    // all categories, selected one highlighted
+  drawProductList(category ? products.filter(p => categoryOf(p) === category) : products);
 }
 
 // ---------------------------------------------------------------------------
@@ -510,6 +559,7 @@ document.querySelectorAll("#evidence-filter button").forEach(button => {
     update();
   });
 });
+document.getElementById("category-filter").addEventListener("change", e => { category = e.target.value; page = 0; update(); });
 document.getElementById("search").addEventListener("input", e => { query = e.target.value; page = 0; update(); });
 document.getElementById("prev").addEventListener("click", () => { page--; update(); });
 document.getElementById("next").addEventListener("click", () => { page++; update(); });
