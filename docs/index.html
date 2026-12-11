@@ -221,6 +221,9 @@ footer { margin-top: 32px; font-size: 0.8rem; color: var(--ink-2); }
     <select id="category-filter" aria-label="Food category">
       <option value="">All categories</option>
     </select>
+    <select id="brand-filter" aria-label="Brand">
+      <option value="">All brands</option>
+    </select>
     <input type="search" id="search" placeholder="Search brand, product or category…" aria-label="Search products">
   </div>
   <p class="note" id="evidence-help"></p>
@@ -228,7 +231,7 @@ footer { margin-top: 32px; font-size: 0.8rem; color: var(--ink-2); }
   <!-- ===================== CHART 2 ===================== -->
   <section aria-labelledby="c2-title">
     <h2 id="c2-title"></h2>
-    <p class="note">Top 15 food categories. Click a bar, or use the category menu above, to list only that category's products.</p>
+    <p class="note">Top 15 food categories. Click a bar, or use the menus above, to list only one category's or brand's products.</p>
     <div class="bars" id="chart-category"></div>
   </section>
 
@@ -309,6 +312,7 @@ const HIGHLIGHTS = [
 let evidence = "named palm";
 let query = "";
 let category = "";          // "" = all categories
+let brand = "";             // "" = all brands (stored upper-case, see brandKey)
 let page = 0;
 
 // ---------------------------------------------------------------------------
@@ -444,6 +448,37 @@ function filteredProducts() {
 // The category name used for grouping (a few products have none).
 const categoryOf = p => p.branded_food_category || "(no category)";
 
+// The brand used for grouping. Upper-cased, so "SNACKWELL'S" and "Snackwell's"
+// count as one brand. The menu shows the most common spelling.
+const brandName = p => (p.brand || "(no brand)").trim();
+const brandKey = p => brandName(p).toUpperCase();
+
+// Count products per key (category or brand), most first: [[key, count, displayName], ...]
+function countBy(products, keyOf, nameOf) {
+  const counts = new Map();
+  products.forEach(p => {
+    const k = keyOf(p);
+    const entry = counts.get(k) || { n: 0, names: new Map() };
+    entry.n += 1;
+    const name = nameOf(p);
+    entry.names.set(name, (entry.names.get(name) || 0) + 1);
+    counts.set(k, entry);
+  });
+  return [...counts.entries()]
+    .map(([k, e]) => [k, e.n, [...e.names.entries()].sort((a, b) => b[1] - a[1])[0][0]])
+    .sort((a, b) => b[1] - a[1] || a[2].localeCompare(b[2]));
+}
+
+// Fill a drop-down menu with "All ..." plus one option per entry, and keep the current choice.
+function fillMenu(id, allLabel, entries, current) {
+  const menu = document.getElementById(id);
+  const total = entries.reduce((t, [, n]) => t + n, 0);
+  const options = [new Option(`${allLabel} (${fmt.format(total)})`, "")];
+  entries.forEach(([key, n, name]) => options.push(new Option(`${name} (${fmt.format(n)})`, key)));
+  menu.replaceChildren(...options);   // new Option(text, value) sets the text safely
+  menu.value = current;
+}
+
 // Select a category (from the menu or a bar click). Choosing the selected one again clears it.
 function selectCategory(name) {
   category = (name === category) ? "" : name;
@@ -451,23 +486,11 @@ function selectCategory(name) {
   update();
 }
 
-// Refill the category menu: every category in the current list, most products first.
-function fillCategoryMenu(sortedCounts) {
-  const menu = document.getElementById("category-filter");
-  const options = [new Option(`All categories (${fmt.format(sortedCounts.reduce((t, [, n]) => t + n, 0))})`, "")];
-  sortedCounts.forEach(([name, n]) => options.push(new Option(`${name} (${fmt.format(n)})`, name)));
-  menu.replaceChildren(...options);   // new Option(text, value) sets text safely
-  menu.value = category;
-}
 
+// `products` here are already narrowed by the evidence buttons, search box and
+// brand menu, but not by category: the chart always shows every category.
 function drawCategoryChart(products) {
-  // Count products per category from the filtered list, so the search box applies too.
-  const counts = new Map();
-  products.forEach(p => counts.set(categoryOf(p), (counts.get(categoryOf(p)) || 0) + 1));
-  const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1]);
-  // If the selected category has no products under the new filters, clear it.
-  if (category && !counts.has(category)) category = "";
-  fillCategoryMenu(sorted);
+  const sorted = countBy(products, categoryOf, categoryOf);   // [[category, count, name], ...]
   const total = products.length || 1;
   const label = { "named palm": "palm oil", "palm derivative": "a palm derivative", "possible palm": "a possible palm ingredient" }[evidence];
   document.getElementById("c2-title").textContent =
@@ -506,7 +529,9 @@ function drawProductList(products) {
   const pages = Math.max(1, Math.ceil(products.length / PAGE_SIZE));
   page = Math.min(page, pages - 1);
   document.getElementById("list-count").textContent =
-    `${fmt.format(products.length)} products${category ? ` in ${category}` : ""}. ` +
+    `${fmt.format(products.length)} products` +
+    (brand ? ` from ${document.getElementById("brand-filter").selectedOptions[0].text.replace(/ \([\d,]+\)$/, "")}` : "") +
+    (category ? ` in ${category}` : "") + ". " +
     `Click one to compare its ${DATA.old_release} and ${DATA.new_release} ingredients.`;
 
   products.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).forEach(p => {
@@ -542,9 +567,22 @@ function drawProductList(products) {
 // Redraw everything below the filters.
 function update() {
   document.getElementById("evidence-help").textContent = EVIDENCE_HELP[evidence];
-  const products = filteredProducts();
-  drawCategoryChart(products);                    // all categories, selected one highlighted
-  drawProductList(category ? products.filter(p => categoryOf(p) === category) : products);
+  const base = filteredProducts();                         // evidence buttons + search box
+
+  // 1. Clear a menu choice that no longer has products (e.g. after a new search).
+  if (brand && !base.some(p => brandKey(p) === brand)) brand = "";
+  if (category && !base.some(p => categoryOf(p) === category && (!brand || brandKey(p) === brand))) category = "";
+
+  const matchBrand = p => !brand || brandKey(p) === brand;
+  const matchCategory = p => !category || categoryOf(p) === category;
+
+  // 2. Each menu lists what's available given the OTHER menu's choice.
+  fillMenu("category-filter", "All categories", countBy(base.filter(matchBrand), categoryOf, categoryOf), category);
+  fillMenu("brand-filter", "All brands", countBy(base.filter(matchCategory), brandKey, brandName), brand);
+
+  // 3. The chart shows every category (for the chosen brand); the list uses every filter.
+  drawCategoryChart(base.filter(matchBrand));
+  drawProductList(base.filter(p => matchBrand(p) && matchCategory(p)));
 }
 
 // ---------------------------------------------------------------------------
@@ -560,6 +598,7 @@ document.querySelectorAll("#evidence-filter button").forEach(button => {
   });
 });
 document.getElementById("category-filter").addEventListener("change", e => { category = e.target.value; page = 0; update(); });
+document.getElementById("brand-filter").addEventListener("change", e => { brand = e.target.value; page = 0; update(); });
 document.getElementById("search").addEventListener("input", e => { query = e.target.value; page = 0; update(); });
 document.getElementById("prev").addEventListener("click", () => { page--; update(); });
 document.getElementById("next").addEventListener("click", () => { page++; update(); });
