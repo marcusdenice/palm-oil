@@ -1,6 +1,5 @@
 # palm-oil
 Palm oil in US packaged foods: USDA Branded Foods, 2019-12 vs 2026-10
-- WORK IN PROGRESS -
 
 **Question:** of the packaged foods that list palm oil in USDA's newest Branded
 Foods release (2026-10), which ones *added* it since 2019, which already had it,
