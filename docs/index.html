@@ -5,8 +5,7 @@
   data.js, which scripts/export_site_data.py writes from the gold tables.
   Nothing here is typed in by hand, so rerunning the export updates the page.
 
-  Layout: headline number -> chart 1 (what 2026 palm products looked like in
-  2019) -> chart 2 (categories) -> filter row -> product list ->
+  Layout: headline number -> category chart -> filter row -> product list ->
   method and caveats.
 -->
 <html lang="en">
@@ -124,12 +123,6 @@ section, .card {
 }
 #tooltip strong { display: block; font-size: 1rem; }
 
-/* "Show as table" sections under each chart */
-details { margin-top: 12px; }
-summary { cursor: pointer; color: var(--link); font-size: 0.875rem; }
-table { border-collapse: collapse; width: 100%; font-size: 0.875rem; }
-th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
-td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* ---------------------------------------------------------------------------
    FILTER ROW (evidence level, category and brand menus), above the product list
@@ -209,17 +202,7 @@ footer { margin-top: 32px; font-size: 0.8rem; color: var(--ink-2); }
     </div>
   </section>
 
-  <!-- ===================== CHART 1 ===================== -->
-  <section aria-labelledby="c1-title">
-    <h2 id="c1-title">Products naming palm oil in <span data-fill="new_release"></span>, by what their <span data-fill="old_release"></span> label showed</h2>
-    <p class="note">Most palm-oil products already listed it in <span data-fill="old_release"></span> or are new since then.
-      "Unclear": the <span data-fill="old_release"></span> ingredient list was cut off at 255 characters, so palm oil may have been in the missing part.</p>
-    <div class="bars" id="chart-status"></div>
-    <details><summary>Show as table</summary><div id="table-status"></div></details>
-  </section>
-
-
-  <!-- ===================== CHART 2 ===================== -->
+  <!-- ===================== CATEGORY CHART ===================== -->
   <section aria-labelledby="c2-title">
     <h2 id="c2-title"></h2>
     <p class="note">Top 15 food categories. Click a bar, or use the menus below, to list only one category's or brand's products.</p>
@@ -274,7 +257,7 @@ footer { margin-top: 32px; font-size: 0.8rem; color: var(--ink-2); }
     </ul>
     <p><strong>Caveats</strong></p>
     <ul>
-      <li>Some <span data-fill="old_release"></span> ingredient lists stop at 255 characters. Those products are counted as <em>unclear</em>, not <em>added</em>.
+      <li>Some <span data-fill="old_release"></span> ingredient lists stop at 255 characters. Those products (<span id="unclear-count"></span> naming palm oil in <span data-fill="new_release"></span>) are counted as <em>unclear</em>, not <em>added</em>.
         A check of the 179 unclear palm-oil products against the October 2020 release, where their lists are complete,
         found that 171 already contained palm oil and only 8 added it, so the unclear group hides very few additions.</li>
       <li>USDA keeps old labels in new releases, so a label in the <span data-fill="new_release"></span> release may not have been updated for years (each product shows its label dates).</li>
@@ -402,23 +385,8 @@ function drawBars(container, rows, onClick, selected) {
   });
 }
 
-// Simple table: headers = ["Category", "Products"], rows = [["Snacks", 70], ...].
-function drawTable(container, headers, rows) {
-  const table = el("table");
-  const head = table.createTHead().insertRow();
-  headers.forEach((h, i) => {
-    const th = el("th", i > 0 ? "num" : null, h); head.append(th);
-  });
-  const body = table.createTBody();
-  rows.forEach(cells => {
-    const tr = body.insertRow();
-    cells.forEach((c, i) => tr.append(el("td", i > 0 ? "num" : null, typeof c === "number" ? fmt.format(c) : c)));
-  });
-  container.replaceChildren(table);
-}
-
 // ---------------------------------------------------------------------------
-// HEADLINE and CHART 1 (always "palm oil named"; they don't change with filters)
+// HEADLINE (always "palm oil named"; it doesn't change with the filters)
 // ---------------------------------------------------------------------------
 const named = {
   added: count("named palm", "added"),
@@ -431,20 +399,10 @@ document.getElementById("hero-added").textContent = fmt.format(named.added);
 document.getElementById("tile-total").textContent = fmt.format(namedTotal);
 document.getElementById("tile-had").textContent = fmt.format(named.had);
 document.getElementById("tile-new").textContent = fmt.format(named.newer);
-
-const pct = n => (100 * n / namedTotal).toFixed(1) + "%";
-const statusRows = [
-  { label: `Already named palm oil in ${DATA.old_release}`, value: named.had },
-  { label: `New product since ${DATA.old_release}`, value: named.newer },
-  { label: `Added palm oil since ${DATA.old_release}`, value: named.added },
-  { label: `Unclear (${DATA.old_release} list cut off)`, value: named.unclear },
-].map(r => ({ ...r, tip: `${r.label} (${pct(r.value)} of ${fmt.format(namedTotal)})` }));
-drawBars(document.getElementById("chart-status"), statusRows);
-drawTable(document.getElementById("table-status"), ["Status", "Products", "Share"],
-  statusRows.map(r => [r.label, r.value, pct(r.value)]));
+document.getElementById("unclear-count").textContent = fmt.format(named.unclear);
 
 // ---------------------------------------------------------------------------
-// CHART 2 and PRODUCT LIST (follow the evidence buttons and the menus)
+// CATEGORY CHART and PRODUCT LIST (follow the evidence buttons and the menus)
 // ---------------------------------------------------------------------------
 
 // Products at the evidence level chosen with the buttons (all categories and brands).
