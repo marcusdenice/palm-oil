@@ -10,6 +10,7 @@
 # MAGIC | `palm_status` | Meaning |
 # MAGIC |---|---|
 # MAGIC | `added` | in the old release with **weaker or no** palm evidence (e.g. no palm then, named palm oil now) |
+# MAGIC | `unclear` | like `added`, but the old ingredient list was **cut off** at 255 characters, so palm oil may have been there, just not visible |
 # MAGIC | `had already` | in the old release with the same or stronger evidence |
 # MAGIC | `new product` | barcode not in the old release at all |
 # MAGIC
@@ -23,7 +24,8 @@
 # MAGIC **Headline number:** `palm_added_products` where `palm_evidence = 'named palm'`.
 # MAGIC Most `palm derivative` additions are vitamin A palmitate (cereal, ice cream, yogurt).
 # MAGIC
-# MAGIC **Caveats:** USDA carries old labels forward into new releases (`new_label_modified_date`
+# MAGIC **Caveats:** many 2019 ingredient lists were cut off at 255 characters; without the
+# MAGIC `unclear` status, most of them would be wrongly counted as `added`. USDA carries old labels forward into new releases (`new_label_modified_date`
 # MAGIC shows how fresh each label is). A product relaunched under a *new* barcode shows as
 # MAGIC `new product`; a company + product name check found few such cases.
 
@@ -53,7 +55,8 @@ NEW_RELEASE = spark.conf.get("palm.new_release")               # "2026-10"
 #   SELECT new.*, old.*,
 #          CASE WHEN old.gtin14 IS NULL                      THEN 'new product'
 #               WHEN old.palm_evidence_rank IS NULL
-#                 OR old.palm_evidence_rank > new.palm_evidence_rank THEN 'added'
+#                 OR old.palm_evidence_rank > new.palm_evidence_rank
+#               THEN CASE WHEN old.ingredients_cut_off THEN 'unclear' ELSE 'added' END
 #               ELSE 'had already' END AS palm_status
 #   FROM      product_release AS new
 #   LEFT JOIN product_release AS old
@@ -83,6 +86,7 @@ def palm_products():
         F.col("palm_evidence").alias("old_palm_evidence"),
         F.col("palm_terms").alias("old_palm_terms"),
         F.col("ingredients").alias("old_ingredients"),
+        F.col("ingredients_cut_off").alias("old_ingredients_cut_off"),
         F.col("modified_date").alias("old_label_modified_date"),
     )
 
@@ -93,14 +97,18 @@ def palm_products():
         # Decide each product's status (the CASE WHEN above). A lower rank number
         # is stronger evidence, so old rank > new rank means the evidence got stronger,
         # e.g. 3 "possible palm" in 2019 -> 1 "named palm" in 2026.
+        # If the old ingredient list was cut off, the missing part may have named
+        # palm oil, so "got stronger" can't be confirmed: the status is "unclear".
+        .withColumn(
+            "evidence_got_stronger",
+            F.col("old_palm_evidence_rank").isNull()
+            | (F.col("old_palm_evidence_rank") > F.col("palm_evidence_rank")),  # | means OR
+        )
         .withColumn(
             "palm_status",
             F.when(F.col("in_old_release").isNull(), "new product")
-            .when(
-                F.col("old_palm_evidence_rank").isNull()
-                | (F.col("old_palm_evidence_rank") > F.col("palm_evidence_rank")),  # | means OR
-                "added",
-            )
+            .when(F.col("evidence_got_stronger") & F.col("old_ingredients_cut_off"), "unclear")
+            .when(F.col("evidence_got_stronger"), "added")
             .otherwise("had already"),
         )
         # The output columns, in a readable order: product, status, then new vs old evidence.
@@ -118,6 +126,7 @@ def palm_products():
             "old_palm_terms",
             F.col("ingredients").alias("new_ingredients"),
             "old_ingredients",
+            "old_ingredients_cut_off",
             F.col("modified_date").alias("new_label_modified_date"),
             "old_label_modified_date",
         )

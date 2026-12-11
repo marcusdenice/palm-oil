@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<!--
+  PALM OIL FINDINGS PAGE (GitHub Pages)
+  A single page that shows the pipeline's results. All numbers come from
+  data.js, which scripts/export_site_data.py writes from the gold tables.
+  Nothing here is typed in by hand, so rerunning the export updates the page.
+
+  Layout: headline number -> chart 1 (what 2026 palm products looked like in
+  2019) -> filter row -> chart 2 (categories) + searchable product list ->
+  method and caveats.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Which packaged foods added palm oil? USDA labels, 2019 vs 2026</title>
+<meta name="description" content="Products in the USDA Branded Foods database whose ingredient lists added palm oil between the 2019-12 and 2026-10 releases.">
+<style>
+/* ---------------------------------------------------------------------------
+   COLORS AND SIZES
+   Every color is a named variable, so light and dark mode only differ here.
+   --------------------------------------------------------------------------- */
+:root {
+  color-scheme: light;
+  --page:        #f9f9f9;   /* page background */
+  --surface:     #ffffff;   /* card / chart background */
+  --ink:         #191919;   /* main text */
+  --ink-2:       #666666;   /* secondary text: axis labels, notes */
+  --grid:        #e7e7e7;   /* hairlines */
+  --baseline:    #c2c2c2;   /* chart baseline */
+  --border:      rgba(11, 11, 11, 0.10);
+  --bar:         #257de0;   /* the one chart color (blue) */
+  --bar-hover:   #519ced;   /* bar when hovered */
+  --hl-strong:   #fde2c8;   /* highlight behind "palm oil" words */
+  --hl-soft:     #e4eefb;   /* highlight behind derivative / possible words */
+  --link:        #1b64be;
+  --radius:      10px;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+/* Dark mode: picked automatically from the reader's device setting. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page:      #0b0b0b;
+    --surface:   #191919;
+    --ink:       #efefef;
+    --ink-2:     #9c9c9c;
+    --grid:      #303030;
+    --baseline:  #474747;
+    --border:    rgba(255, 255, 255, 0.10);
+    --bar:       #338ced;
+    --bar-hover: #6aabf1;
+    --hl-strong: #5a3a1c;
+    --hl-soft:   #1f3654;
+    --link:      #84b9f3;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   PAGE LAYOUT
+   --------------------------------------------------------------------------- */
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); line-height: 1.5; }
+main { max-width: 960px; margin: 0 auto; padding: 32px 20px 64px; }
+h1 { font-size: 1.75rem; line-height: 1.25; margin: 0 0 8px; }
+h2 { font-size: 1.15rem; margin: 0 0 4px; }
+.sub, .note { color: var(--ink-2); }
+.note { font-size: 0.875rem; }
+a { color: var(--link); }
+section, .card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 20px; margin-top: 20px;
+}
+
+/* Headline number and the small stat tiles beside it */
+.hero { display: grid; grid-template-columns: 1.4fr 1fr; gap: 20px; align-items: center; }
+.hero-number { font-size: 4rem; font-weight: 600; line-height: 1; }
+.hero-text { font-size: 1.05rem; margin-top: 8px; }
+.tiles { display: grid; gap: 12px; }
+.tile { border-left: 3px solid var(--grid); padding-left: 12px; }
+.tile .label { color: var(--ink-2); font-size: 0.85rem; }
+.tile .value { font-size: 1.35rem; font-weight: 600; }
+@media (max-width: 640px) { .hero { grid-template-columns: 1fr; } .hero-number { font-size: 3rem; } }
+
+/* ---------------------------------------------------------------------------
+   HORIZONTAL BAR CHART (built from plain HTML boxes)
+   Each row: label | track with the bar | value at the bar's tip.
+   --------------------------------------------------------------------------- */
+.bars { margin-top: 16px; }
+.bar-row {
+  display: grid; grid-template-columns: minmax(120px, 34%) 1fr; gap: 12px;
+  align-items: center; padding: 3px 0; cursor: default;
+}
+.bar-label { font-size: 0.875rem; text-align: right; overflow-wrap: anywhere; }
+.bar-track { position: relative; height: 24px; display: flex; align-items: center; }
+.bar-track::before {              /* the baseline the bars grow from */
+  content: ""; position: absolute; left: 0; top: -3px; bottom: -3px;
+  border-left: 1px solid var(--baseline);
+}
+.bar {
+  height: 18px; background: var(--bar);
+  border-radius: 0 4px 4px 0;     /* rounded at the data end, square at the baseline */
+  min-width: 2px;
+}
+.bar-row:hover .bar, .bar-row:focus .bar { background: var(--bar-hover); }
+.bar-row:focus { outline: 2px solid var(--link); outline-offset: 2px; border-radius: 4px; }
+.bar-value {
+  margin-left: 8px; font-size: 0.85rem; font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Tooltip shown when hovering or focusing a bar */
+#tooltip {
+  position: fixed; pointer-events: none; z-index: 10; display: none;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 10px; font-size: 0.85rem;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15); max-width: 280px;
+}
+#tooltip strong { display: block; font-size: 1rem; }
+
+/* "Show as table" sections under each chart */
+details { margin-top: 12px; }
+summary { cursor: pointer; color: var(--link); font-size: 0.875rem; }
+table { border-collapse: collapse; width: 100%; font-size: 0.875rem; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ---------------------------------------------------------------------------
+   FILTER ROW (evidence level + search), above everything it controls
+   --------------------------------------------------------------------------- */
+.filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 28px; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.seg button {
+  font: inherit; font-size: 0.875rem; padding: 6px 12px; border: 0;
+  background: var(--surface); color: var(--ink); cursor: pointer;
+}
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--surface); font-weight: 600; }
+input[type="search"] {
+  font: inherit; font-size: 0.875rem; padding: 6px 10px; min-width: 240px; flex: 1;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink);
+}
+
+/* ---------------------------------------------------------------------------
+   PRODUCT LIST
+   --------------------------------------------------------------------------- */
+.product { border-bottom: 1px solid var(--grid); padding: 10px 0; }
+.product summary { color: var(--ink); list-style: none; display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.product summary::-webkit-details-marker { display: none; }
+.product summary::before { content: "▸ "; color: var(--ink-2); }
+.product[open] summary::before { content: "▾ "; }
+.product .name { font-weight: 600; }
+.product .meta { color: var(--ink-2); font-size: 0.8rem; }
+.compare { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 10px; font-size: 0.85rem; }
+.compare h3 { font-size: 0.85rem; margin: 0 0 4px; color: var(--ink-2); }
+@media (max-width: 640px) { .compare { grid-template-columns: 1fr; } }
+mark.strong { background: var(--hl-strong); color: inherit; border-radius: 3px; padding: 0 2px; font-weight: 600; }
+mark.soft { background: var(--hl-soft); color: inherit; border-radius: 3px; padding: 0 2px; }
+.pager { display: flex; gap: 12px; align-items: center; margin-top: 12px; font-size: 0.875rem; }
+.pager button {
+  font: inherit; padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--surface); color: var(--ink); cursor: pointer;
+}
+.pager button:disabled { opacity: 0.4; cursor: default; }
+footer { margin-top: 32px; font-size: 0.8rem; color: var(--ink-2); }
+</style>
+</head>
+<body>
+<main>
+
+  <!-- ===================== TITLE ===================== -->
+  <header>
+    <h1>Which packaged foods added palm oil to their labels?</h1>
+    <p class="sub">USDA Branded Foods database: every product that lists palm oil in the
+      <span data-fill="new_release"></span> release, compared with the same barcode in the
+      <span data-fill="old_release"></span> release. All food categories.</p>
+  </header>
+
+  <!-- ===================== HEADLINE ===================== -->
+  <section class="hero" aria-label="Headline result">
+    <div>
+      <div class="hero-number" id="hero-added"></div>
+      <div class="hero-text">products name palm oil in their <span data-fill="new_release"></span> ingredients
+        but did <strong>not</strong> in <span data-fill="old_release"></span>.</div>
+    </div>
+    <div class="tiles">
+      <div class="tile"><div class="label">Products naming palm oil in <span data-fill="new_release"></span></div><div class="value" id="tile-total"></div></div>
+      <div class="tile"><div class="label">Already named it in <span data-fill="old_release"></span></div><div class="value" id="tile-had"></div></div>
+      <div class="tile"><div class="label">New products since <span data-fill="old_release"></span></div><div class="value" id="tile-new"></div></div>
+    </div>
+  </section>
+
+  <!-- ===================== CHART 1 ===================== -->
+  <section aria-labelledby="c1-title">
+    <h2 id="c1-title">Products naming palm oil in <span data-fill="new_release"></span>, by what their <span data-fill="old_release"></span> label showed</h2>
+    <p class="note">Most palm-oil products already listed it in <span data-fill="old_release"></span> or are new since then.
+      "Unclear": the <span data-fill="old_release"></span> ingredient list was cut off at 255 characters, so palm oil may have been in the missing part.</p>
+    <div class="bars" id="chart-status"></div>
+    <details><summary>Show as table</summary><div id="table-status"></div></details>
+  </section>
+
+  <!-- ===================== FILTERS (scope everything below) ===================== -->
+  <div class="filters" role="group" aria-label="Filters for the charts and list below">
+    <div class="seg" id="evidence-filter" role="group" aria-label="Palm evidence level">
+      <button type="button" data-evidence="named palm" aria-pressed="true">Palm oil named</button>
+      <button type="button" data-evidence="palm derivative" aria-pressed="false">Palm derivative</button>
+      <button type="button" data-evidence="possible palm" aria-pressed="false">Possible palm</button>
+    </div>
+    <input type="search" id="search" placeholder="Search brand, product or category…" aria-label="Search products">
+  </div>
+  <p class="note" id="evidence-help"></p>
+
+  <!-- ===================== CHART 2 ===================== -->
+  <section aria-labelledby="c2-title">
+    <h2 id="c2-title"></h2>
+    <p class="note">Top 15 food categories. Hover a bar for its share of all additions.</p>
+    <div class="bars" id="chart-category"></div>
+    <details><summary>Show all categories as a table</summary><div id="table-category"></div></details>
+  </section>
+
+  <!-- ===================== PRODUCT LIST ===================== -->
+  <section aria-labelledby="list-title">
+    <h2 id="list-title">The products</h2>
+    <p class="note" id="list-count"></p>
+    <div id="product-list"></div>
+    <div class="pager">
+      <button type="button" id="prev">← Previous</button>
+      <span id="page-info"></span>
+      <button type="button" id="next">Next →</button>
+    </div>
+  </section>
+
+  <!-- ===================== METHOD ===================== -->
+  <section aria-labelledby="method-title">
+    <h2 id="method-title">How this was worked out</h2>
+    <ul>
+      <li><strong>Data:</strong> USDA FoodData Central, Branded Foods, releases
+        <span data-fill="old_release"></span> and <span data-fill="new_release"></span>. Products are matched by barcode (padded to 14 digits).</li>
+      <li><strong>Palm evidence</strong> comes from the ingredient text, in three levels:
+        <em>palm oil named</em> (palm oil, palm kernel oil, palmolein…),
+        <em>palm derivative</em> (mostly vitamin A palmitate, a vitamin added in tiny amounts),
+        and <em>possible palm</em> (mono- and diglycerides, unnamed vegetable oil or fat, which are often but not always palm).</li>
+      <li><strong>"Added"</strong> means the product's palm evidence is stronger on the
+        <span data-fill="new_release"></span> label than on its <span data-fill="old_release"></span> label.</li>
+    </ul>
+    <p><strong>Caveats</strong></p>
+    <ul>
+      <li>Some <span data-fill="old_release"></span> ingredient lists stop at 255 characters. Those products are counted as <em>unclear</em>, not <em>added</em>.</li>
+      <li>USDA keeps old labels in new releases, so a label in the <span data-fill="new_release"></span> release may not have been updated for years (each product shows its label dates).</li>
+      <li>A product relaunched under a new barcode counts as a new product; checks by company and product name found few such cases.</li>
+      <li>Label data comes from manufacturers via data providers; it reflects what was submitted, not lab tests.</li>
+    </ul>
+  </section>
+
+  <footer>
+    Data: <a href="https://fdc.nal.usda.gov/">USDA FoodData Central</a> (public domain).
+    Built with a Databricks Lakeflow pipeline. Code and method:
+    <a href="https://github.com/marcusdenice/palm-oil">github.com/marcusdenice/palm-oil</a>.
+    Data exported <span data-fill="exported_on"></span>.
+  </footer>
+</main>
+
+<div id="tooltip" role="tooltip"></div>
+
+<!-- The data (window.PALM_DATA), written by scripts/export_site_data.py -->
+<script src="data.js"></script>
+<script>
+// ===========================================================================
+// PAGE SCRIPT
+// Reads window.PALM_DATA and fills in the page. Text from the data is always
+// inserted with textContent (never innerHTML), so product names can't break
+// the page.
+// ===========================================================================
+const DATA = window.PALM_DATA;
+const fmt = new Intl.NumberFormat("en-US");          // 39653 -> "39,653"
+const PAGE_SIZE = 25;                                 // products per page in the list
+
+// Short explanations shown under the filter buttons.
+const EVIDENCE_HELP = {
+  "named palm": "Palm oil named: the label says palm oil, palm kernel oil, palmolein, etc. This is the headline measure.",
+  "palm derivative": "Palm derivative: mostly vitamin A palmitate, a vitamin added in tiny amounts (cereal, ice cream, yogurt). Not a switch to palm oil as a fat.",
+  "possible palm": "Possible palm: ingredients often made from palm oil (mono- and diglycerides, unnamed vegetable oil or fat), but the label doesn't say.",
+};
+
+// Words highlighted in the ingredient lists: the same terms as PALM_TERMS in
+// the pipeline's silver notebook. "strong" = palm oil named; "soft" = the rest.
+const HIGHLIGHTS = [
+  { cls: "strong", re: /\bpalm\b|palmolein|palm(?:kernel|fruit)|elaeis/gi },
+  { cls: "soft",   re: /palmitate|palmitic|palmityl|\bpalmate\b|mono[- ]?\s*(?:and|&)?\s*di-?\s*glycerides|monoglycerides|diglycerides|vegetable (?:oil|fat|shortening)s?|interesterified|fractionated|stearic acid|stearoyl lactylate/gi },
+];
+
+// Current filter state.
+let evidence = "named palm";
+let query = "";
+let page = 0;
+
+// ---------------------------------------------------------------------------
+// Small helpers
+// ---------------------------------------------------------------------------
+
+// Create an element with optional class and text, e.g. el("div", "name", "Oreo").
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined && text !== null) node.textContent = text;
+  return node;
+}
+
+// Number of products in the summary for one evidence level and status.
+function count(evidenceLevel, status) {
+  const row = DATA.summary.find(r => r.palm_evidence === evidenceLevel && r.palm_status === status);
+  return row ? row.products : 0;
+}
+
+// Fill every <span data-fill="old_release"> etc. with the value from the data.
+document.querySelectorAll("[data-fill]").forEach(node => {
+  node.textContent = DATA[node.dataset.fill];
+});
+
+// ---------------------------------------------------------------------------
+// Tooltip: one shared box, moved next to whichever bar is hovered or focused.
+// ---------------------------------------------------------------------------
+const tooltip = document.getElementById("tooltip");
+function showTooltip(event, valueText, labelText) {
+  tooltip.replaceChildren(el("strong", null, valueText), el("span", null, labelText));
+  tooltip.style.display = "block";
+  // Position near the pointer, or next to the bar for keyboard focus.
+  const rect = event.currentTarget.getBoundingClientRect();
+  const x = event.clientX || rect.left + rect.width / 2;
+  const y = event.clientY || rect.top;
+  tooltip.style.left = Math.min(x + 12, window.innerWidth - 300) + "px";
+  tooltip.style.top = (y + 16) + "px";
+}
+function hideTooltip() { tooltip.style.display = "none"; }
+
+// ---------------------------------------------------------------------------
+// Horizontal bar chart. rows = [{label, value, tip}], drawn into `container`.
+// Bars are scaled so the largest value fills the track.
+// ---------------------------------------------------------------------------
+function drawBars(container, rows) {
+  container.replaceChildren();
+  const max = Math.max(...rows.map(r => r.value), 1);
+  rows.forEach(r => {
+    const row = el("div", "bar-row");
+    row.tabIndex = 0;                                   // reachable with the Tab key
+    row.setAttribute("aria-label", `${r.label}: ${fmt.format(r.value)}`);
+    const track = el("div", "bar-track");
+    const bar = el("div", "bar");
+    bar.style.width = `calc(${(r.value / max) * 100}% - 70px)`;   // leave room for the value label
+    track.append(bar, el("span", "bar-value", fmt.format(r.value)));
+    row.append(el("div", "bar-label", r.label), track);
+    // Hover and keyboard focus both show the tooltip.
+    row.addEventListener("pointermove", e => showTooltip(e, fmt.format(r.value) + " products", r.tip));
+    row.addEventListener("focus", e => showTooltip(e, fmt.format(r.value) + " products", r.tip));
+    row.addEventListener("pointerleave", hideTooltip);
+    row.addEventListener("blur", hideTooltip);
+    container.append(row);
+  });
+}
+
+// Simple table: headers = ["Category", "Products"], rows = [["Snacks", 70], ...].
+function drawTable(container, headers, rows) {
+  const table = el("table");
+  const head = table.createTHead().insertRow();
+  headers.forEach((h, i) => {
+    const th = el("th", i > 0 ? "num" : null, h); head.append(th);
+  });
+  const body = table.createTBody();
+  rows.forEach(cells => {
+    const tr = body.insertRow();
+    cells.forEach((c, i) => tr.append(el("td", i > 0 ? "num" : null, typeof c === "number" ? fmt.format(c) : c)));
+  });
+  container.replaceChildren(table);
+}
+
+// ---------------------------------------------------------------------------
+// HEADLINE and CHART 1 (always "palm oil named"; they don't change with filters)
+// ---------------------------------------------------------------------------
+const named = {
+  added: count("named palm", "added"),
+  unclear: count("named palm", "unclear"),
+  had: count("named palm", "had already"),
+  newer: count("named palm", "new product"),
+};
+const namedTotal = named.added + named.unclear + named.had + named.newer;
+document.getElementById("hero-added").textContent = fmt.format(named.added);
+document.getElementById("tile-total").textContent = fmt.format(namedTotal);
+document.getElementById("tile-had").textContent = fmt.format(named.had);
+document.getElementById("tile-new").textContent = fmt.format(named.newer);
+
+const pct = n => (100 * n / namedTotal).toFixed(1) + "%";
+const statusRows = [
+  { label: `Already named palm oil in ${DATA.old_release}`, value: named.had },
+  { label: `New product since ${DATA.old_release}`, value: named.newer },
+  { label: `Added palm oil since ${DATA.old_release}`, value: named.added },
+  { label: `Unclear (${DATA.old_release} list cut off)`, value: named.unclear },
+].map(r => ({ ...r, tip: `${r.label} (${pct(r.value)} of ${fmt.format(namedTotal)})` }));
+drawBars(document.getElementById("chart-status"), statusRows);
+drawTable(document.getElementById("table-status"), ["Status", "Products", "Share"],
+  statusRows.map(r => [r.label, r.value, pct(r.value)]));
+
+// ---------------------------------------------------------------------------
+// CHART 2 and PRODUCT LIST (follow the evidence filter and the search box)
+// ---------------------------------------------------------------------------
+
+// Products matching the current filter and search text.
+function filteredProducts() {
+  const q = query.trim().toLowerCase();
+  return DATA.added_products.filter(p =>
+    p.palm_evidence === evidence &&
+    (!q || [p.brand, p.description, p.branded_food_category]
+            .some(v => (v || "").toLowerCase().includes(q))));
+}
+
+function drawCategoryChart(products) {
+  // Count products per category from the filtered list, so the search box applies too.
+  const counts = new Map();
+  products.forEach(p => {
+    const c = p.branded_food_category || "(no category)";
+    counts.set(c, (counts.get(c) || 0) + 1);
+  });
+  const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  const total = products.length || 1;
+  const label = { "named palm": "palm oil", "palm derivative": "a palm derivative", "possible palm": "a possible palm ingredient" }[evidence];
+  document.getElementById("c2-title").textContent =
+    `Products that added ${label} since ${DATA.old_release}, by food category`;
+  drawBars(document.getElementById("chart-category"),
+    sorted.slice(0, 15).map(([cat, n]) => ({
+      label: cat, value: n, tip: `${cat}: ${(100 * n / total).toFixed(1)}% of ${fmt.format(products.length)} additions`,
+    })));
+  drawTable(document.getElementById("table-category"), ["Category", "Products"], sorted);
+}
+
+// Ingredient text with palm terms wrapped in <mark>, built safely node by node.
+function highlighted(text) {
+  const out = document.createDocumentFragment();
+  if (!text) { out.append(el("em", null, "(no ingredients listed)")); return out; }
+  // Find every match of every highlight pattern, then walk the text in order.
+  const hits = [];
+  HIGHLIGHTS.forEach(h => {
+    for (const m of text.matchAll(h.re)) hits.push({ start: m.index, end: m.index + m[0].length, cls: h.cls });
+  });
+  hits.sort((a, b) => a.start - b.start);
+  let pos = 0;
+  hits.forEach(h => {
+    if (h.start < pos) return;                          // skip overlapping matches
+    out.append(document.createTextNode(text.slice(pos, h.start)));
+    out.append(el("mark", h.cls, text.slice(h.start, h.end)));
+    pos = h.end;
+  });
+  out.append(document.createTextNode(text.slice(pos)));
+  return out;
+}
+
+function drawProductList(products) {
+  const list = document.getElementById("product-list");
+  list.replaceChildren();
+  const pages = Math.max(1, Math.ceil(products.length / PAGE_SIZE));
+  page = Math.min(page, pages - 1);
+  document.getElementById("list-count").textContent =
+    `${fmt.format(products.length)} products. Click one to compare its ${DATA.old_release} and ${DATA.new_release} ingredients.`;
+
+  products.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).forEach(p => {
+    const item = el("details", "product");
+    const summary = el("summary");
+    const left = el("div");
+    left.append(el("div", "name", `${p.brand || "(no brand)"} · ${p.description || "(no name)"}`),
+                el("div", "meta", `${p.branded_food_category || "(no category)"} · terms found: ${(p.palm_terms || []).join(", ")}`));
+    summary.append(left, el("div", "meta", `barcode ${p.gtin14}`));
+    item.append(summary);
+
+    // The side-by-side ingredient comparison, built only when opened (keeps the page fast).
+    item.addEventListener("toggle", () => {
+      if (!item.open || item.querySelector(".compare")) return;
+      const compare = el("div", "compare");
+      [[DATA.old_release, p.old_ingredients, p.old_label_modified_date],
+       [DATA.new_release, p.new_ingredients, p.new_label_modified_date]].forEach(([rel, text, date]) => {
+        const col = el("div");
+        col.append(el("h3", null, `${rel} label (last updated ${date || "unknown"})`));
+        const body = el("div"); body.append(highlighted(text)); col.append(body);
+        compare.append(col);
+      });
+      item.append(compare);
+    });
+    list.append(item);
+  });
+
+  document.getElementById("page-info").textContent = `Page ${page + 1} of ${pages}`;
+  document.getElementById("prev").disabled = page === 0;
+  document.getElementById("next").disabled = page >= pages - 1;
+}
+
+// Redraw everything below the filters.
+function update() {
+  document.getElementById("evidence-help").textContent = EVIDENCE_HELP[evidence];
+  const products = filteredProducts();
+  drawCategoryChart(products);
+  drawProductList(products);
+}
+
+// ---------------------------------------------------------------------------
+// Filter controls
+// ---------------------------------------------------------------------------
+document.querySelectorAll("#evidence-filter button").forEach(button => {
+  button.addEventListener("click", () => {
+    evidence = button.dataset.evidence;
+    document.querySelectorAll("#evidence-filter button")
+      .forEach(b => b.setAttribute("aria-pressed", String(b === button)));
+    page = 0;
+    update();
+  });
+});
+document.getElementById("search").addEventListener("input", e => { query = e.target.value; page = 0; update(); });
+document.getElementById("prev").addEventListener("click", () => { page--; update(); });
+document.getElementById("next").addEventListener("click", () => { page++; update(); });
+
+update();
+</script>
+</body>
+</html>

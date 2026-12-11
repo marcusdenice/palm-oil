@@ -23,6 +23,9 @@
 # MAGIC   | 3 | `possible palm` | mono- and diglycerides, unnamed vegetable oil/fat, interesterified fat | Often palm, can't be confirmed |
 # MAGIC
 # MAGIC   `has_palm_oil` = rank 1 only. That's the headline measure.
+# MAGIC - **Cut-off ingredient lists:** some labels (mostly in the 2019 release) stop at exactly
+# MAGIC   255 characters, mid-word. Palm oil later in the list is then invisible, so these rows
+# MAGIC   are flagged with `ingredients_cut_off` and gold treats them with care.
 # MAGIC
 # MAGIC **Materialized view** (used for both tables): a table the pipeline fully recalculates
 # MAGIC from its source tables on each run, like `CREATE OR REPLACE TABLE ... AS SELECT`.
@@ -202,6 +205,10 @@ def branded_food_clean():
             clean_text("market_country").alias("market_country"),
             clean_text("ingredients").alias("ingredients"),
             ingredients_norm.alias("ingredients_normalized"),
+            # TRUE when the ingredient text is exactly 255 characters long: USDA cut the
+            # list off there, so anything after that point (maybe palm oil) is missing.
+            # Measured on the raw text, before trimming.
+            (F.length(F.col("ingredients")) == 255).alias("ingredients_cut_off"),
             # TRUE only when palm oil is named on the label (evidence rank 1).
             # COALESCE turns "nothing found" (NULL) into 0, so the result is FALSE, not NULL.
             (F.coalesce(evidence_rank, F.lit(0)) == 1).alias("has_palm_oil"),
