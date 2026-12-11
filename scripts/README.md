@@ -51,3 +51,21 @@ databricks fs cp -r data/filtered_palm dbfs:/Volumes/palm/bronze/raw_files/usda_
 - The 2019 release has no `brand_name`, `subbrand_name`, `market_country` or
   `discontinued_date` columns. The script prints a note and carries on.
 - The `data/` folder is in `.gitignore`: raw USDA files are never committed.
+
+## export_site_data.py
+
+### What it does
+Reads the pipeline's gold tables in Databricks (`palm_summary`,
+`palm_status_by_category`, `palm_added_products`) and writes them to
+`docs/data.js`, the data file the findings website reads.
+
+### How to run
+After the pipeline has run, from the repo root:
+```bash
+python3 scripts/export_site_data.py
+git add docs/data.js && git commit -m "Refresh site data" && git push
+```
+GitHub Pages updates the live site a minute or two after the push.
+
+### Requirements
+The Databricks CLI, logged in. Standard library only.

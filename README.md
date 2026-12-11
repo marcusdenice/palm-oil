@@ -9,7 +9,10 @@ and which are new products? All food categories are included.
 Built on **Databricks Free Edition** (serverless) with a **Lakeflow Declarative
 Pipeline** deployed by a **Databricks Asset Bundle**.
 
-## First results (local preview of the pipeline logic)
+**Explore the findings: https://marcusdenice.github.io/palm-oil/** (filter by palm
+level, category and brand, and compare each product's 2019 and 2026 ingredients).
+
+## Results
 
 Palm oil hides under several names on labels, so each product gets an **evidence level**:
 
@@ -20,17 +23,24 @@ Palm oil hides under several names on labels, so each product gets an **evidence
 | possible palm | mono- and diglycerides, unnamed vegetable oil/fat, interesterified fat | Often palm, unconfirmed |
 
 2026-10 products by their evidence level and what they had in 2019-12. "Added" means
-the 2026 evidence is stronger than in 2019, e.g. no palm then, named palm oil now:
+the 2026 evidence is stronger than in 2019, e.g. no palm then, named palm oil now.
+"Unclear" means the 2019 ingredient list was cut off at 255 characters (see below):
 
-| 2026 evidence | **Added** | Had already | New product | Total |
-|---|---|---|---|---|
-| **named palm** | **893** | 39,653 | 25,100 | 65,646 |
-| palm derivative | 413 | 9,815 | 4,953 | 15,181 |
-| possible palm | 504 | 17,975 | 9,296 | 27,775 |
+| 2026 evidence | **Added** | Unclear | Had already | New product | Total |
+|---|---|---|---|---|---|
+| **named palm** | **714** | 179 | 39,653 | 25,100 | 65,646 |
+| palm derivative | 288 | 125 | 9,815 | 4,953 | 15,181 |
+| possible palm | 348 | 156 | 17,975 | 9,296 | 27,775 |
 
-**Headline: 893 products added named palm oil since 2019**, most often snacks, ice
-cream, candy, cakes, granola bars, cookies and crackers. Most "palm derivative"
+**Headline: 714 products added named palm oil since 2019**, most often snacks,
+crackers, ice cream, candy, cookies and granola bars. Most "palm derivative"
 additions are vitamin A palmitate in cereal, ice cream and yogurt.
+
+**Cut-off 2019 ingredient lists.** About 2% of 2019 labels stop at exactly 255
+characters, mid-word. If palm oil came after the cut, the product would wrongly look
+like it added palm oil, so the pipeline marks these `unclear`. A check against the
+October 2020 release, where these lists are complete, found that 171 of the 179
+unclear named-palm products already contained palm oil and only 8 added it.
 
 **Could "new products" be old products relaunched with a new barcode?** Rarely.
 Matching on company + product name, only 72 "new" palm products share a name with a
@@ -69,6 +79,8 @@ GOLD    palm.gold.palm_products                       each 2026 palm product + p
 | `src/palm_medallion/transformations/` | Pipeline notebooks: `01_bronze.py`, `02_silver.py`, `03_gold.py` |
 | `notebooks/00_setup/` | One-time setup: catalog, schemas and volume |
 | `scripts/filter_palm_release.py` | Local script that shrinks the two USDA releases before upload |
+| `scripts/export_site_data.py` | Copies the gold tables into `docs/data.js` for the website |
+| `docs/` | The findings website (GitHub Pages): `index.html` + `data.js` |
 
 Notebooks are stored in Databricks `.py` source format so diffs are readable on GitHub.
 
