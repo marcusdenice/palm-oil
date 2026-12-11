@@ -6,7 +6,7 @@
   Nothing here is typed in by hand, so rerunning the export updates the page.
 
   Layout: headline number -> chart 1 (what 2026 palm products looked like in
-  2019) -> filter row -> chart 2 (categories) + searchable product list ->
+  2019) -> chart 2 (categories) -> filter row -> product list ->
   method and caveats.
 -->
 <html lang="en">
@@ -132,7 +132,7 @@ th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* ---------------------------------------------------------------------------
-   FILTER ROW (evidence level + search), above everything it controls
+   FILTER ROW (evidence level, category and brand menus), above the product list
    --------------------------------------------------------------------------- */
 .filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 28px; }
 .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
@@ -142,12 +142,11 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 }
 .seg button + button { border-left: 1px solid var(--border); }
 .seg button[aria-pressed="true"] { background: var(--ink); color: var(--surface); font-weight: 600; }
-select, input[type="search"] {
+select {
   font: inherit; font-size: 0.875rem; padding: 6px 10px;
   border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink);
 }
 select { max-width: 280px; }
-input[type="search"] { min-width: 200px; flex: 1; }
 
 /* ---------------------------------------------------------------------------
    PRODUCT LIST
@@ -219,7 +218,15 @@ footer { margin-top: 32px; font-size: 0.8rem; color: var(--ink-2); }
     <details><summary>Show as table</summary><div id="table-status"></div></details>
   </section>
 
-  <!-- ===================== FILTERS (scope everything below) ===================== -->
+
+  <!-- ===================== CHART 2 ===================== -->
+  <section aria-labelledby="c2-title">
+    <h2 id="c2-title"></h2>
+    <p class="note">Top 15 food categories. Click a bar, or use the menus below, to list only one category's or brand's products.</p>
+    <div class="bars" id="chart-category"></div>
+  </section>
+
+  <!-- ===================== FILTERS (for the product list; the category chart above follows them too) ===================== -->
   <div class="filters" role="group" aria-label="Filters for the charts and list below">
     <div class="seg" id="evidence-filter" role="group" aria-label="Palm evidence level">
       <button type="button" data-evidence="named palm" aria-pressed="true">Palm oil named</button>
@@ -232,16 +239,8 @@ footer { margin-top: 32px; font-size: 0.8rem; color: var(--ink-2); }
     <select id="brand-filter" aria-label="Brand">
       <option value="">All brands</option>
     </select>
-    <input type="search" id="search" placeholder="Search brand, product or category…" aria-label="Search products">
   </div>
   <p class="note" id="evidence-help"></p>
-
-  <!-- ===================== CHART 2 ===================== -->
-  <section aria-labelledby="c2-title">
-    <h2 id="c2-title"></h2>
-    <p class="note">Top 15 food categories. Click a bar, or use the menus above, to list only one category's or brand's products.</p>
-    <div class="bars" id="chart-category"></div>
-  </section>
 
   <!-- ===================== PRODUCT LIST ===================== -->
   <section aria-labelledby="list-title">
@@ -324,7 +323,6 @@ const HIGHLIGHTS = [
 
 // Current filter state.
 let evidence = "named palm";
-let query = "";
 let category = "";          // "" = all categories
 let brand = "";             // "" = all brands (stored upper-case, see brandKey)
 let page = 0;
@@ -446,17 +444,12 @@ drawTable(document.getElementById("table-status"), ["Status", "Products", "Share
   statusRows.map(r => [r.label, r.value, pct(r.value)]));
 
 // ---------------------------------------------------------------------------
-// CHART 2 and PRODUCT LIST (follow the evidence filter and the search box)
+// CHART 2 and PRODUCT LIST (follow the evidence buttons and the menus)
 // ---------------------------------------------------------------------------
 
-// Products matching the evidence buttons and the search text (all categories).
-// The category chart and the category menu are built from this list.
+// Products at the evidence level chosen with the buttons (all categories and brands).
 function filteredProducts() {
-  const q = query.trim().toLowerCase();
-  return DATA.added_products.filter(p =>
-    p.palm_evidence === evidence &&
-    (!q || [p.brand, p.description, p.branded_food_category]
-            .some(v => (v || "").toLowerCase().includes(q))));
+  return DATA.added_products.filter(p => p.palm_evidence === evidence);
 }
 
 // The category name used for grouping (a few products have none).
@@ -502,8 +495,8 @@ function selectCategory(name) {
 }
 
 
-// `products` here are already narrowed by the evidence buttons, search box and
-// brand menu, but not by category: the chart always shows every category.
+// `products` here are already narrowed by the evidence buttons and the brand
+// menu, but not by category: the chart always shows every category.
 function drawCategoryChart(products) {
   const sorted = countBy(products, categoryOf, categoryOf);   // [[category, count, name], ...]
   const total = products.length || 1;
@@ -582,9 +575,9 @@ function drawProductList(products) {
 // Redraw everything below the filters.
 function update() {
   document.getElementById("evidence-help").textContent = EVIDENCE_HELP[evidence];
-  const base = filteredProducts();                         // evidence buttons + search box
+  const base = filteredProducts();                         // evidence buttons
 
-  // 1. Clear a menu choice that no longer has products (e.g. after a new search).
+  // 1. Clear a menu choice that has no products at the new evidence level.
   if (brand && !base.some(p => brandKey(p) === brand)) brand = "";
   if (category && !base.some(p => categoryOf(p) === category && (!brand || brandKey(p) === brand))) category = "";
 
@@ -614,7 +607,6 @@ document.querySelectorAll("#evidence-filter button").forEach(button => {
 });
 document.getElementById("category-filter").addEventListener("change", e => { category = e.target.value; page = 0; update(); });
 document.getElementById("brand-filter").addEventListener("change", e => { brand = e.target.value; page = 0; update(); });
-document.getElementById("search").addEventListener("input", e => { query = e.target.value; page = 0; update(); });
 document.getElementById("prev").addEventListener("click", () => { page--; update(); });
 document.getElementById("next").addEventListener("click", () => { page++; update(); });
 
