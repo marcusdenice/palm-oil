@@ -31,8 +31,10 @@
   --border:      rgba(11, 11, 11, 0.10);
   --bar:         #257de0;   /* the one chart color (blue) */
   --bar-hover:   #519ced;   /* bar when hovered */
-  --hl-strong:   #fde2c8;   /* highlight behind "palm oil" words */
-  --hl-soft:     #e4eefb;   /* highlight behind derivative / possible words */
+  /* Highlights behind palm words in ingredient lists, one color per evidence level */
+  --hl-named:      #fdd3bd;   /* palm oil named: orange */
+  --hl-derivative: #e3dcfb;   /* palm derivative: purple */
+  --hl-possible:   #cfe4fb;   /* possible palm: blue */
   --link:        #1b64be;
   --radius:      10px;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -50,8 +52,9 @@
     --border:    rgba(255, 255, 255, 0.10);
     --bar:       #338ced;
     --bar-hover: #6aabf1;
-    --hl-strong: #5a3a1c;
-    --hl-soft:   #1f3654;
+    --hl-named:      #6b3418;
+    --hl-derivative: #3d3278;
+    --hl-possible:   #1d3d63;
     --link:      #84b9f3;
   }
 }
@@ -166,8 +169,13 @@ input[type="search"] { min-width: 200px; flex: 1; }
 .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 10px; font-size: 0.85rem; }
 .compare h3 { font-size: 0.85rem; margin: 0 0 4px; color: var(--ink-2); }
 @media (max-width: 640px) { .compare { grid-template-columns: 1fr; } }
-mark.strong { background: var(--hl-strong); color: inherit; border-radius: 3px; padding: 0 2px; font-weight: 600; }
-mark.soft { background: var(--hl-soft); color: inherit; border-radius: 3px; padding: 0 2px; }
+mark { color: inherit; border-radius: 3px; padding: 0 2px; }
+mark.named { background: var(--hl-named); font-weight: 600; }
+mark.derivative { background: var(--hl-derivative); }
+mark.possible { background: var(--hl-possible); }
+/* The color key above the product list */
+.key { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.8rem; color: var(--ink-2); margin: 4px 0 8px; }
+.key mark { font-size: 0.8rem; }
 .pager { display: flex; gap: 12px; align-items: center; margin-top: 12px; font-size: 0.875rem; }
 .pager button {
   font: inherit; padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px;
@@ -239,6 +247,11 @@ footer { margin-top: 32px; font-size: 0.8rem; color: var(--ink-2); }
   <section aria-labelledby="list-title">
     <h2 id="list-title">The products</h2>
     <p class="note" id="list-count"></p>
+    <div class="key" aria-label="Highlight colors in the ingredient lists">
+      <span><mark class="named">palm oil</mark> palm oil named</span>
+      <span><mark class="derivative">palmitate</mark> palm derivative</span>
+      <span><mark class="possible">mono- and diglycerides</mark> possible palm</span>
+    </div>
     <div id="product-list"></div>
     <div class="pager">
       <button type="button" id="prev">← Previous</button>
@@ -302,10 +315,11 @@ const EVIDENCE_HELP = {
 };
 
 // Words highlighted in the ingredient lists: the same terms as PALM_TERMS in
-// the pipeline's silver notebook. "strong" = palm oil named; "soft" = the rest.
+// the pipeline's silver notebook, one color per evidence level (see the CSS).
 const HIGHLIGHTS = [
-  { cls: "strong", re: /\bpalm\b|palmolein|palm(?:kernel|fruit)|elaeis/gi },
-  { cls: "soft",   re: /palmitate|palmitic|palmityl|\bpalmate\b|mono[- ]?\s*(?:and|&)?\s*di-?\s*glycerides|monoglycerides|diglycerides|vegetable (?:oil|fat|shortening)s?|interesterified|fractionated|stearic acid|stearoyl lactylate/gi },
+  { cls: "named",      re: /\bpalm\b|palmolein|palm(?:kernel|fruit)|elaeis/gi },
+  { cls: "derivative", re: /palmitate|palmitic|palmityl|\bpalmate\b/gi },
+  { cls: "possible",   re: /mono[- ]?\s*(?:and|&)?\s*di-?\s*glycerides|monoglycerides|diglycerides|vegetable (?:oil|fat|shortening)s?|interesterified|fractionated|stearic acid|stearoyl lactylate/gi },
 ];
 
 // Current filter state.
@@ -469,11 +483,12 @@ function countBy(products, keyOf, nameOf) {
     .sort((a, b) => b[1] - a[1] || a[2].localeCompare(b[2]));
 }
 
-// Fill a drop-down menu with "All ..." plus one option per entry, and keep the current choice.
-function fillMenu(id, allLabel, entries, current) {
+// Fill a drop-down menu: first "All 52 categories" (how many choices there are),
+// then one option per entry with its product count, e.g. "Meijer (20)".
+// Keeps the current choice selected.
+function fillMenu(id, noun, entries, current) {
   const menu = document.getElementById(id);
-  const total = entries.reduce((t, [, n]) => t + n, 0);
-  const options = [new Option(`${allLabel} (${fmt.format(total)})`, "")];
+  const options = [new Option(`All ${fmt.format(entries.length)} ${entries.length === 1 ? { categories: "category", brands: "brand" }[noun] : noun}`, "")];
   entries.forEach(([key, n, name]) => options.push(new Option(`${name} (${fmt.format(n)})`, key)));
   menu.replaceChildren(...options);   // new Option(text, value) sets the text safely
   menu.value = current;
@@ -577,8 +592,8 @@ function update() {
   const matchCategory = p => !category || categoryOf(p) === category;
 
   // 2. Each menu lists what's available given the OTHER menu's choice.
-  fillMenu("category-filter", "All categories", countBy(base.filter(matchBrand), categoryOf, categoryOf), category);
-  fillMenu("brand-filter", "All brands", countBy(base.filter(matchCategory), brandKey, brandName), brand);
+  fillMenu("category-filter", "categories", countBy(base.filter(matchBrand), categoryOf, categoryOf), category);
+  fillMenu("brand-filter", "brands", countBy(base.filter(matchCategory), brandKey, brandName), brand);
 
   // 3. The chart shows every category (for the chosen brand); the list uses every filter.
   drawCategoryChart(base.filter(matchBrand));
