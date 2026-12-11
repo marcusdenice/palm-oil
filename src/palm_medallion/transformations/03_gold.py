@@ -16,7 +16,7 @@
 # MAGIC | Table | Grain |
 # MAGIC |---|---|
 # MAGIC | `palm_products` | one row per product (GTIN-14) with palm evidence in the new release |
-# MAGIC | `palm_added_products` | **the main result:** products that added palm, strongest evidence first |
+# MAGIC | `palm_added_products` | **the main result:** products that added palm |
 # MAGIC | `palm_summary` | counts per evidence level and status |
 # MAGIC | `palm_status_by_category` | counts per category, evidence level and status, for charts |
 # MAGIC
@@ -29,48 +29,81 @@
 
 # COMMAND ----------
 
-from pyspark import pipelines as dp
-from pyspark.sql import functions as F
+# ---------------------------------------------------------------------------
+# IMPORTS AND SETTINGS
+# ---------------------------------------------------------------------------
+from pyspark import pipelines as dp     # pipeline toolkit: @dp.materialized_view, @dp.expect...
+from pyspark.sql import functions as F  # Spark's SQL functions, used as F.col(...), F.when(...), etc.
 
-CATALOG = spark.conf.get("palm.catalog")
-SILVER = f"{CATALOG}.{spark.conf.get('palm.silver_schema')}"
-GOLD = f"{CATALOG}.{spark.conf.get('palm.gold_schema')}"
-OLD_RELEASE = spark.conf.get("palm.old_release")
-NEW_RELEASE = spark.conf.get("palm.new_release")
+# Settings from databricks.yml, passed in by the pipeline.
+CATALOG = spark.conf.get("palm.catalog")                       # "palm"
+SILVER = f"{CATALOG}.{spark.conf.get('palm.silver_schema')}"   # "palm.silver"
+GOLD = f"{CATALOG}.{spark.conf.get('palm.gold_schema')}"       # "palm.gold"
+OLD_RELEASE = spark.conf.get("palm.old_release")               # "2019-12"
+NEW_RELEASE = spark.conf.get("palm.new_release")               # "2026-10"
 
 # COMMAND ----------
 
+# ---------------------------------------------------------------------------
+# TABLE: palm_products
+# Every product with palm evidence in the new release, side by side with what
+# the same barcode looked like in the old release, plus a palm_status.
+#
+# SQL equivalent (simplified):
+#   SELECT new.*, old.*,
+#          CASE WHEN old.gtin14 IS NULL                      THEN 'new product'
+#               WHEN old.palm_evidence_rank IS NULL
+#                 OR old.palm_evidence_rank > new.palm_evidence_rank THEN 'added'
+#               ELSE 'had already' END AS palm_status
+#   FROM      product_release AS new
+#   LEFT JOIN product_release AS old
+#          ON old.gtin14 = new.gtin14 AND old.release = '2019-12'
+#   WHERE new.release = '2026-10' AND new.palm_evidence_rank IS NOT NULL
+# ---------------------------------------------------------------------------
 @dp.materialized_view(
     name=f"{GOLD}.palm_products",
     comment=f"Products with palm evidence in release {NEW_RELEASE}, compared with {OLD_RELEASE}.",
 )
+# Check that every row got a status (it always should: this guards against logic mistakes).
 @dp.expect("has_status", "palm_status IS NOT NULL")
 def palm_products():
     products = spark.read.table(f"{SILVER}.product_release")
+
+    # NEW: products in the new release that have any palm evidence (rank 1, 2 or 3).
     new = products.filter(F.col("release") == NEW_RELEASE).filter(
         F.col("palm_evidence_rank").isNotNull()
     )
+
+    # OLD: every product in the old release, palm or not. Columns get an "old_"
+    # prefix so they don't clash with the new release's columns after the join.
     old = products.filter(F.col("release") == OLD_RELEASE).select(
         "gtin14",
-        F.lit(True).alias("in_old_release"),
+        F.lit(True).alias("in_old_release"),  # marker: TRUE whenever the barcode was found
         F.col("palm_evidence_rank").alias("old_palm_evidence_rank"),
         F.col("palm_evidence").alias("old_palm_evidence"),
         F.col("palm_terms").alias("old_palm_terms"),
         F.col("ingredients").alias("old_ingredients"),
         F.col("modified_date").alias("old_label_modified_date"),
     )
+
     return (
+        # LEFT JOIN on the barcode: keep every new palm product. When the barcode
+        # wasn't in the old release, all the old_ columns are NULL.
         new.join(old, "gtin14", "left")
+        # Decide each product's status (the CASE WHEN above). A lower rank number
+        # is stronger evidence, so old rank > new rank means the evidence got stronger,
+        # e.g. 3 "possible palm" in 2019 -> 1 "named palm" in 2026.
         .withColumn(
             "palm_status",
             F.when(F.col("in_old_release").isNull(), "new product")
             .when(
                 F.col("old_palm_evidence_rank").isNull()
-                | (F.col("old_palm_evidence_rank") > F.col("palm_evidence_rank")),
+                | (F.col("old_palm_evidence_rank") > F.col("palm_evidence_rank")),  # | means OR
                 "added",
             )
             .otherwise("had already"),
         )
+        # The output columns, in a readable order: product, status, then new vs old evidence.
         .select(
             "gtin14",
             "brand",
@@ -92,6 +125,11 @@ def palm_products():
 
 # COMMAND ----------
 
+# ---------------------------------------------------------------------------
+# TABLE: palm_added_products  (the main result)
+# Only the products whose palm evidence got stronger since the old release.
+# SQL: SELECT * EXCEPT (palm_status) FROM palm_products WHERE palm_status = 'added'
+# ---------------------------------------------------------------------------
 @dp.materialized_view(
     name=f"{GOLD}.palm_added_products",
     comment=f"The main result: products whose palm evidence got stronger between {OLD_RELEASE} and {NEW_RELEASE}.",
@@ -100,11 +138,17 @@ def palm_added_products():
     return (
         spark.read.table(f"{GOLD}.palm_products")
         .filter(F.col("palm_status") == "added")
-        .drop("palm_status")
+        .drop("palm_status")  # every row here is "added", so the column adds nothing
     )
 
 # COMMAND ----------
 
+# ---------------------------------------------------------------------------
+# TABLE: palm_summary
+# How many products per evidence level and status: the results table in the README.
+# SQL: SELECT palm_evidence_rank, palm_evidence, palm_status, COUNT(*) AS products
+#      FROM palm_products GROUP BY ALL
+# ---------------------------------------------------------------------------
 @dp.materialized_view(
     name=f"{GOLD}.palm_summary",
     comment="Products per palm evidence level and palm_status.",
@@ -118,6 +162,12 @@ def palm_summary():
 
 # COMMAND ----------
 
+# ---------------------------------------------------------------------------
+# TABLE: palm_status_by_category
+# The same counts, split by food category. Ready to use for charts.
+# SQL: SELECT branded_food_category, palm_evidence, palm_status, COUNT(*) AS products
+#      FROM palm_products GROUP BY ALL
+# ---------------------------------------------------------------------------
 @dp.materialized_view(
     name=f"{GOLD}.palm_status_by_category",
     comment="Products per category, palm evidence level and palm_status.",

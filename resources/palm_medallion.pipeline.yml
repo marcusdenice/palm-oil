@@ -1,14 +1,34 @@
-# Lakeflow Declarative Pipeline: bronze -> silver -> gold for the palm oil project.
-# The pipeline works out the run order itself from which table reads which.
+# ---------------------------------------------------------------------------
+# PIPELINE DEFINITION: palm_medallion
+# Describes the Lakeflow Declarative Pipeline that builds bronze -> silver -> gold.
+# `databricks bundle deploy` reads this file and creates (or updates) the pipeline
+# in the workspace. Values written as ${var.something} come from the variables
+# section of databricks.yml.
+#
+# The pipeline works out the run order itself: it sees that gold reads silver
+# and silver reads bronze, so the order of the notebooks below doesn't matter.
+# ---------------------------------------------------------------------------
 resources:
   pipelines:
+    # The pipeline's key inside the bundle; also used in `databricks bundle run palm_medallion`.
     palm_medallion:
+      # Name shown in Jobs & Pipelines. In the dev target it becomes "[dev <you>] palm_medallion".
       name: palm_medallion
+
+      # Where tables go by default: palm.bronze. The bronze notebook uses short table
+      # names (e.g. "usda_food"), so they land here. Silver and gold use full names
+      # (e.g. "palm.silver.product_release") to go into their own schemas.
       catalog: ${var.catalog}
-      schema: ${var.bronze_schema}   # default schema; silver/gold tables use full names
-      serverless: true               # Free Edition is serverless-only
+      schema: ${var.bronze_schema}
+
+      # Run on serverless compute: Databricks starts and stops the machines itself.
+      # Free Edition only offers serverless.
+      serverless: true
+
+      # The pipeline's home folder for its code.
       root_path: ../src/palm_medallion
 
+      # The notebooks that make up the pipeline (paths relative to this file).
       libraries:
         - notebook:
             path: ../src/palm_medallion/transformations/01_bronze.py
@@ -17,12 +37,13 @@ resources:
         - notebook:
             path: ../src/palm_medallion/transformations/03_gold.py
 
-      # Read in the notebooks with spark.conf.get("palm.<key>")
+      # Settings handed to the notebooks. A notebook reads one with
+      # spark.conf.get("palm.catalog"), etc. This keeps names and paths out of the code.
       configuration:
-        palm.catalog: ${var.catalog}
-        palm.bronze_schema: ${var.bronze_schema}
+        palm.catalog: ${var.catalog}                # catalog for every table
+        palm.bronze_schema: ${var.bronze_schema}    # schema names for each layer
         palm.silver_schema: ${var.silver_schema}
         palm.gold_schema: ${var.gold_schema}
-        palm.raw_path: ${var.raw_path}
-        palm.old_release: ${var.old_release}
-        palm.new_release: ${var.new_release}
+        palm.raw_path: ${var.raw_path}              # volume folder with the USDA files
+        palm.old_release: ${var.old_release}        # release to compare against ("2019-12")
+        palm.new_release: ${var.new_release}        # newest release ("2026-10")

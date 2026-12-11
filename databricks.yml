@@ -1,14 +1,25 @@
 # Databricks Asset Bundle for the palm-oil project.
 # A bundle is the project's "infrastructure as code": this file plus resources/*.yml
 # describe what to create in Databricks, and `databricks bundle deploy` creates it.
+#
+# Common commands (run from this folder):
+#   databricks bundle validate             check this file for mistakes
+#   databricks bundle deploy               create/update the pipeline in Databricks
+#   databricks bundle run palm_medallion   run the pipeline
+#
 # Docs: https://docs.databricks.com/dev-tools/bundles/index.html
+
+# The bundle's name. Deployed files go to /Workspace/Users/<you>/.bundle/palm_oil/
 bundle:
   name: palm_oil
 
+# Also read every .yml file in resources/ (that's where the pipeline is defined).
 include:
   - resources/*.yml
 
-# Values the pipeline uses. Change them here, not in the code.
+# Values the pipeline uses. Change them here, not in the code: the pipeline
+# file (resources/palm_medallion.pipeline.yml) passes them on to the notebooks.
+# Each has a description and a default value.
 variables:
   catalog:
     description: Unity Catalog catalog for every layer
@@ -32,11 +43,13 @@ variables:
     description: The most recent release; its palm products are the ones studied
     default: "2026-10"
 
+# Targets = places to deploy to. There's one, "dev", used by default.
 targets:
   dev:
     # Development mode: the pipeline is named "[dev <you>] palm_medallion" and
     # runs in development mode (faster restarts, no automatic retries).
     mode: development
     default: true
+    # The Databricks workspace to deploy to.
     workspace:
       host: https://dbc-71008e94-e98b.cloud.databricks.com
